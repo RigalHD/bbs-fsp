@@ -12,6 +12,8 @@ It also adds the `bbs_fsp:graffiti` form (Graffiti), a picture that lives in the
 | `bbs-fsp-<version>+bbs2.7-1.20.1.jar` | 1.20.1 | 17 | 2.7 |
 | `bbs-fsp-<version>+bbs2.6-1.20.4.jar` | 1.20.4 | 17 | 2.6.x |
 | `bbs-fsp-<version>+bbs2.7-1.20.4.jar` | 1.20.4 | 17 | 2.7 |
+| `bbs-fsp-<version>+bbs2.6-1.21.1.jar` | 1.21.1 | 21 | 2.6.x |
+| `bbs-fsp-<version>+bbs2.7-1.21.1.jar` | 1.21.1 | 21 | 2.7 |
 | `bbs-fsp-<version>+bbs2.6-1.21.11.jar` | 1.21.11 | 21 | 2.6.x |
 | `bbs-fsp-<version>+bbs2.7-1.21.11.jar` | 1.21.11 | 21 | 2.7 |
 
@@ -48,6 +50,7 @@ In-game checks start a real client in a throwaway run folder (offline player, no
 ./gradlew -Ptarget=1.21.11-bbs2.7 runClientGameTest   # Fabric client game test, build/run/clientGameTest/screenshots
 ./gradlew -Ptarget=1.20.4-bbs2.7 runDevtest           # 1.20.4 has no client game tests: a driver mod, build/1.20.4-bbs2.7/run/devtest/screenshots
 ./gradlew -Ptarget=1.20.1-bbs2.7 runDevtest           # the same driver on 1.20.1 (both share src/mc1204)
+./gradlew -Ptarget=1.21.1-bbs2.7 runDevtest           # and on 1.21.1 (src/mc1211)
 ```
 
 Dedicated server checks start a real server whose classpath has no Minecraft client classes. A small server mod checks the clip registration, saves and loads a painted film through BBS's own storage and stops the server. Starting a Minecraft server means accepting its EULA, which `-PacceptEula` does for the test folder only:
@@ -61,7 +64,7 @@ Dedicated server checks start a real server whose classpath has no Minecraft cli
 
 In the joined runs the client paints a full-size canvas while connected, saves it through BBS's network repository, leaves, joins again and loads it back over the network; the server checks its own copy on disk.
 
-The test code lives in `src/mc12111/gametest`, `src/mc1204/devtest` and `src/devserver` and is never packed into the released jars. Both ignore the real mouse, keyboard and window focus while they run (Fabric's game tests do this themselves; the 1.20.4 driver blocks real input with its own mixins), so moving the mouse over the game window or switching apps does not disturb them. Do not run two Gradle builds of this project at once: they share build state and one can leave the other's run without classes.
+The test code lives in `src/mc12111/gametest`, `src/mc1204/devtest`, `src/mc1211/devtest` and `src/devserver` and is never packed into the released jars. Both ignore the real mouse, keyboard and window focus while they run (Fabric's game tests do this themselves; the 1.20.4 driver blocks real input with its own mixins), so moving the mouse over the game window or switching apps does not disturb them. Do not run two Gradle builds of this project at once: they share build state and one can leave the other's run without classes.
 
 ## Features
 
