@@ -34,7 +34,7 @@ Put a `.bbmodel` (or an Animated Java `.ajblueprint`) into its own folder in `co
 ## Requirements
 
 - [Fabric Loader](https://fabricmc.net/) and [Fabric API](https://modrinth.com/mod/fabric-api)
-- [BBS FS](https://modrinth.com/mod/bbs-fs) 2.6.x or 2.7. Each file is built for one BBS FS series, so pick the one that matches yours (the file name says which, for example `bbs-fsp-0.3.9+bbs2.7-1.21.1.jar` is for BBS FS 2.7 on Minecraft 1.21.1).
+- [BBS FS](https://modrinth.com/mod/bbs-fs) 2.6.x or 2.7. Each file is built for one BBS FS series, so pick the one that matches yours (the file name says which, for example `bbs-fsp-0.3.10+bbs2.7-1.21.1.jar` is for BBS FS 2.7 on Minecraft 1.21.1).
 
 | Minecraft | BBS FS 2.6.x | BBS FS 2.7 |
 |---|---|---|

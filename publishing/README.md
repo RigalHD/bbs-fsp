@@ -4,13 +4,13 @@
 
 | Файл | Что это |
 |---|---|
-| `icon.png` | Иконка проекта 512×512 (Modrinth: icon, CurseForge: project avatar) |
+| `icon.png` | Иконка проекта 512×512 (исходник — `icon-source.jpg`) (Modrinth: icon, CurseForge: project avatar) |
 | `description.md` | Описание страницы на английском (Markdown, подходит для обоих сайтов) |
 | `gallery/*.png` | Скриншоты для галереи (из игровых тестов, лучше со временем заменить красивыми) |
 | `../CHANGELOG.md` | Список изменений по версиям |
 | `../dist/*.jar` | Файлы для загрузки (собираются `scripts/build-all.sh`) |
 
-Иконку можно перерисовать: `python3 scripts/make-icon.py publishing/icon.png 512` и `python3 scripts/make-icon.py src/main/resources/assets/bbs_fsp/icon.png 128` (картинка задана сеткой 32×32 в самом скрипте).
+Иконка — авторский логотип; исходник в полном размере: `icon-source.jpg`. Если поменяешь его, пересохрани `icon.png` (512×512) и `src/main/resources/assets/bbs_fsp/icon.png` (128×128), например: `sips -s format png -z 512 512 publishing/icon-source.jpg --out publishing/icon.png`.
 
 ## Общие поля
 
@@ -52,24 +52,24 @@
    - Related projects: `BBS FS` (https://www.curseforge.com/minecraft/mc-mods/bbs-fs) — **Required Dependency**, `Fabric API` — **Required Dependency**
 8. CurseForge проверяет каждый файл отдельно (обычно от минут до суток).
 
-## Файлы версии 0.3.9
+## Файлы версии 0.3.10
 
 Название версии на обоих сайтах — как в столбце «Version name», номер версии — как в «Version number».
 
 | Файл | Version number | Version name | Minecraft | Java | Нужна BBS FS |
 |---|---|---|---|---|---|
-| `bbs-fsp-0.3.9+bbs2.7-1.21.11.jar` | `0.3.9+bbs2.7-1.21.11` | BBS FSP 0.3.9 (BBS FS 2.7, MC 1.21.11) | 1.21.11 | 21 | 2.7 |
-| `bbs-fsp-0.3.9+bbs2.6-1.21.11.jar` | `0.3.9+bbs2.6-1.21.11` | BBS FSP 0.3.9 (BBS FS 2.6.x, MC 1.21.11) | 1.21.11 | 21 | 2.6.x |
-| `bbs-fsp-0.3.9+bbs2.7-1.21.1.jar` | `0.3.9+bbs2.7-1.21.1` | BBS FSP 0.3.9 (BBS FS 2.7, MC 1.21.1) | 1.21.1 | 21 | 2.7 |
-| `bbs-fsp-0.3.9+bbs2.6-1.21.1.jar` | `0.3.9+bbs2.6-1.21.1` | BBS FSP 0.3.9 (BBS FS 2.6.x, MC 1.21.1) | 1.21.1 | 21 | 2.6.x |
-| `bbs-fsp-0.3.9+bbs2.7-1.20.4.jar` | `0.3.9+bbs2.7-1.20.4` | BBS FSP 0.3.9 (BBS FS 2.7, MC 1.20.4) | 1.20.4 | 17 | 2.7 |
-| `bbs-fsp-0.3.9+bbs2.6-1.20.4.jar` | `0.3.9+bbs2.6-1.20.4` | BBS FSP 0.3.9 (BBS FS 2.6.x, MC 1.20.4) | 1.20.4 | 17 | 2.6.x |
-| `bbs-fsp-0.3.9+bbs2.7-1.20.1.jar` | `0.3.9+bbs2.7-1.20.1` | BBS FSP 0.3.9 (BBS FS 2.7, MC 1.20.1) | 1.20.1 | 17 | 2.7 |
-| `bbs-fsp-0.3.9+bbs2.6-1.20.1.jar` | `0.3.9+bbs2.6-1.20.1` | BBS FSP 0.3.9 (BBS FS 2.6.x, MC 1.20.1) | 1.20.1 | 17 | 2.6.x |
+| `bbs-fsp-0.3.10+bbs2.7-1.21.11.jar` | `0.3.10+bbs2.7-1.21.11` | BBS FSP 0.3.10 (BBS FS 2.7, MC 1.21.11) | 1.21.11 | 21 | 2.7 |
+| `bbs-fsp-0.3.10+bbs2.6-1.21.11.jar` | `0.3.10+bbs2.6-1.21.11` | BBS FSP 0.3.10 (BBS FS 2.6.x, MC 1.21.11) | 1.21.11 | 21 | 2.6.x |
+| `bbs-fsp-0.3.10+bbs2.7-1.21.1.jar` | `0.3.10+bbs2.7-1.21.1` | BBS FSP 0.3.10 (BBS FS 2.7, MC 1.21.1) | 1.21.1 | 21 | 2.7 |
+| `bbs-fsp-0.3.10+bbs2.6-1.21.1.jar` | `0.3.10+bbs2.6-1.21.1` | BBS FSP 0.3.10 (BBS FS 2.6.x, MC 1.21.1) | 1.21.1 | 21 | 2.6.x |
+| `bbs-fsp-0.3.10+bbs2.7-1.20.4.jar` | `0.3.10+bbs2.7-1.20.4` | BBS FSP 0.3.10 (BBS FS 2.7, MC 1.20.4) | 1.20.4 | 17 | 2.7 |
+| `bbs-fsp-0.3.10+bbs2.6-1.20.4.jar` | `0.3.10+bbs2.6-1.20.4` | BBS FSP 0.3.10 (BBS FS 2.6.x, MC 1.20.4) | 1.20.4 | 17 | 2.6.x |
+| `bbs-fsp-0.3.10+bbs2.7-1.20.1.jar` | `0.3.10+bbs2.7-1.20.1` | BBS FSP 0.3.10 (BBS FS 2.7, MC 1.20.1) | 1.20.1 | 17 | 2.7 |
+| `bbs-fsp-0.3.10+bbs2.6-1.20.1.jar` | `0.3.10+bbs2.6-1.20.1` | BBS FSP 0.3.10 (BBS FS 2.6.x, MC 1.20.1) | 1.20.1 | 17 | 2.6.x |
 
 Сайты не умеют указать «нужна BBS FS именно 2.7», только «нужна BBS FS». Поэтому версия BBS FS записана в названии каждого файла, а в описании страницы есть таблица. Если игрок поставит не тот jar, Fabric сам не даст игре запуститься и напишет, какая BBS FS нужна.
 
-**Changelog для каждой версии 0.3.9:** раздел `0.3.9` из `CHANGELOG.md`. Для первой публикации можно вставить раздел целиком.
+**Changelog для каждой версии 0.3.10:** разделы `0.3.10` и `0.3.9` из `CHANGELOG.md`. Для первой публикации можно вставить раздел целиком.
 
 ## Перед публикацией
 

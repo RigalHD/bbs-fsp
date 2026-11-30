@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- New icon: the BBS FSP graffiti logo.
+
 ## 0.3.9
 
 - The mod now has an icon, its author and links to its source code and bug tracker (shown in Mod Menu).
