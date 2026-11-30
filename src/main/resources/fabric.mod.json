@@ -3,9 +3,15 @@
     "id": "bbs_fsp",
     "version": "${version}",
     "name": "BBS FSP",
-    "description": "Canvas clip and graffiti form: pixel art painted over BBS FS animations",
-    "authors": ["BBS FSP contributors"],
+    "description": "Unofficial addon for BBS FS: paint pixel art over your films with the canvas clip and the graffiti form, and load Blockbench projects with all their textures and animations.",
+    "authors": ["RigalHD"],
+    "contact": {
+        "homepage": "https://github.com/RigalHD/bbs-fsp",
+        "sources": "https://github.com/RigalHD/bbs-fsp",
+        "issues": "https://github.com/RigalHD/bbs-fsp/issues"
+    },
     "license": "MIT",
+    "icon": "assets/bbs_fsp/icon.png",
     "environment": "*",
     "entrypoints": {
         "client": ["mchorse.bbs_fsp.BbsFspClient"],

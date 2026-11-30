@@ -1,5 +1,7 @@
 # BBS FSP
 
+Unofficial Fabric addon for [BBS FS](https://modrinth.com/mod/bbs-fs), not made by the authors of BBS (McHorse) or BBS FS (Wemppy). Store page texts, the icon and the publishing checklist are in [`publishing/`](publishing/README.md); changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
+
 Standalone Fabric addon for BBS FS. It registers the `bbs_fsp:canvas` clip, stores frame/layer pixel data, and provides viewport painting, a grid, a brush editor, a screen-wide eyedropper and film rendering of the painted layers.
 
 It also adds the `bbs_fsp:graffiti` form (Graffiti), a picture that lives in the scene like any other form and is painted frame by frame right over the animation; see [Graffiti](#graffiti).
