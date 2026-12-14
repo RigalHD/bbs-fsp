@@ -55,6 +55,38 @@ public final class GraffitiKeys
     public static final IKey LIGHT_RADIUS = L10n.lang("bbs_fsp.graffiti.light_radius");
     public static final IKey LIGHT_MISSING = L10n.lang("bbs_fsp.graffiti.light_missing");
     public static final IKey LIGHT_ACTIVE = L10n.lang("bbs_fsp.graffiti.light_active");
+    public static final IKey EFFECTS_TOOLTIP = L10n.lang("bbs_fsp.graffiti.effects.tooltip");
+    public static final IKey PAINT_EFFECTS = L10n.lang("bbs_fsp.graffiti.paint_effects");
+    public static final IKey PAINT_EFFECTS_TOOLTIP = L10n.lang("bbs_fsp.graffiti.paint_effects.tooltip");
+    public static final IKey LAYER_APPLY_EFFECTS = L10n.lang("bbs_fsp.graffiti.layer.apply_effects");
+    public static final IKey LAYER_OWN_EFFECTS = L10n.lang("bbs_fsp.graffiti.layer.own_effects");
+    public static final IKey LIGHT = L10n.lang("bbs_fsp.graffiti.light");
+    public static final IKey LIGHT_DETAIL = L10n.lang("bbs_fsp.graffiti.light_detail");
+    public static final IKey LIGHT_DETAIL_TOOLTIP = L10n.lang("bbs_fsp.graffiti.light_detail.tooltip");
+    public static final IKey LIGHT_SOFTNESS = L10n.lang("bbs_fsp.graffiti.light_softness");
+    public static final IKey LIGHT_SOFTNESS_TOOLTIP = L10n.lang("bbs_fsp.graffiti.light_softness.tooltip");
+    public static final IKey LIGHT_TARGETS_ALL = L10n.lang("bbs_fsp.graffiti.light_targets.all");
+    public static final IKey LIGHT_TARGETS_BLOCKS = L10n.lang("bbs_fsp.graffiti.light_targets.blocks");
+    public static final IKey LIGHT_TARGETS_MODELS = L10n.lang("bbs_fsp.graffiti.light_targets.models");
+    public static final IKey LIGHT_TYPE_TOOLTIP = L10n.lang("bbs_fsp.graffiti.light_type.tooltip");
+    public static final IKey FORM_LIGHT_TYPE_TOOLTIP = L10n.lang("bbs_fsp.graffiti.light_type.form_tooltip");
+    public static final IKey[] LIGHT_TYPES = {
+        L10n.lang("bbs_fsp.graffiti.light_type.normal"),
+        L10n.lang("bbs_fsp.graffiti.light_type.foggy"),
+        L10n.lang("bbs_fsp.graffiti.light_type.negative"),
+        L10n.lang("bbs_fsp.graffiti.light_type.cartoon"),
+        L10n.lang("bbs_fsp.graffiti.light_type.blurring")
+    };
+
+    public static final IKey BINDING = L10n.lang("bbs_fsp.graffiti.binding");
+    public static final IKey BINDING_TOOLTIP = L10n.lang("bbs_fsp.graffiti.binding.tooltip");
+    public static final IKey BINDING_NONE = L10n.lang("bbs_fsp.graffiti.binding.none");
+    public static final IKey BINDING_FRONT = L10n.lang("bbs_fsp.graffiti.binding.front");
+    public static final IKey BINDING_BEHIND = L10n.lang("bbs_fsp.graffiti.binding.behind");
+    public static final IKey BINDING_PICK = L10n.lang("bbs_fsp.graffiti.binding.pick");
+    public static final IKey BINDING_NO_MODEL = L10n.lang("bbs_fsp.graffiti.binding.no_model");
+    public static final IKey BINDING_STEPS = L10n.lang("bbs_fsp.graffiti.binding.steps");
+    public static final IKey BINDING_STEPS_TOOLTIP = L10n.lang("bbs_fsp.graffiti.binding.steps.tooltip");
 
     public static final IKey VIEW = L10n.lang("bbs_fsp.graffiti.view");
     public static final IKey GRID = L10n.lang("bbs_fsp.graffiti.grid");
@@ -106,6 +138,8 @@ public final class GraffitiKeys
             case "glow_radius" -> GLOW_RADIUS.get();
             case "light_intensity" -> LIGHT_INTENSITY.get();
             case "light_radius" -> LIGHT_RADIUS.get();
+            case "light_softness" -> LIGHT_SOFTNESS.get();
+            case "depth_steps" -> BINDING_STEPS.get();
             default -> null;
         };
     }

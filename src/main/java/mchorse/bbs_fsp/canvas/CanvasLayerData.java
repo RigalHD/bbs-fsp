@@ -1,5 +1,6 @@
 package mchorse.bbs_fsp.canvas;
 
+import mchorse.bbs_fsp.graffiti.GraffitiEffects;
 import mchorse.bbs_mod.data.types.IntArrayType;
 import mchorse.bbs_mod.data.types.MapType;
 
@@ -18,6 +19,8 @@ public final class CanvasLayerData
     public float opacity;
     /** Painted with glowing paint: drawn at full brightness and, with IRLights, lights the scene. */
     public boolean glow;
+    /** The effects a graffiti layer was painted with, null when it follows the graffiti's settings. See {@link GraffitiEffects}. */
+    public GraffitiEffects effects;
     public int[] pixels;
     public long revision;
 
@@ -52,6 +55,7 @@ public final class CanvasLayerData
             this.opacity, pixels);
 
         copy.glow = this.glow;
+        copy.effects = this.effects;
 
         return copy;
     }
@@ -62,6 +66,7 @@ public final class CanvasLayerData
             newOrder, this.visible, this.opacity, Arrays.copyOf(this.pixels, this.pixels.length));
 
         duplicate.glow = this.glow;
+        duplicate.effects = this.effects;
 
         return duplicate;
     }
@@ -85,6 +90,11 @@ public final class CanvasLayerData
         if (this.glow)
         {
             data.putBool("glow", true);
+        }
+
+        if (this.effects != null)
+        {
+            data.put("effects", this.effects.toData());
         }
 
         data.put("pixels", new IntArrayType(Arrays.copyOf(this.pixels, this.pixels.length)));
@@ -113,6 +123,11 @@ public final class CanvasLayerData
         );
 
         layer.glow = data.getBool("glow", false);
+
+        if (data.has("effects") && data.get("effects") instanceof MapType effects)
+        {
+            layer.effects = GraffitiEffects.fromData(effects);
+        }
 
         return layer;
     }

@@ -74,13 +74,13 @@ def prepareSources = { String name, List<String> dirs ->
     }
 }
 
-prepareSources('neoforgeSources', ['src/main/java', 'src/client/java', 'src/mc1211/client/java', 'src/neoforge/java'])
+prepareSources('neoforgeSources', ['src/main/java', 'src/client/java', 'src/mc1211/client/java', 'src/world-classic/client/java', 'src/neoforge/java'])
 prepareSources('neoforgeDevtestSources', ['src/mc1211/devtest/java', 'src/neoforge/devtest/java'])
 
 sourceSets {
     main {
         java.srcDirs = [tasks.named('neoforgeSources')]
-        resources.srcDirs = ["${root}/src/main/resources", "${root}/src/neoforge/resources"]
+        resources.srcDirs = ["${root}/src/main/resources", "${root}/src/world-classic/client/resources", "${root}/src/neoforge/resources"]
         resources.exclude 'fabric.mod.json'
     }
 

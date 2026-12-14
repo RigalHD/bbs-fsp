@@ -23,6 +23,58 @@ public final class GraffitiCheck
         checkClamp();
         checkClipboardText();
         checkCycle();
+        checkLayerEffects();
+    }
+
+    /* Per-layer effects: old pictures render as before, new layers keep their own blur and light. */
+    private static void checkLayerEffects()
+    {
+        GraffitiPicture picture = new GraffitiPicture(8, 8);
+        CanvasLayerData base = picture.layers.get(0);
+
+        base.glow = true;
+        base.pixels[9] = 0xFFFF0000;
+        base.pixels[54] = 0xFF00FF00;
+
+        /* Layers without effects of their own: the 0.3 pipeline, composite, halo, blur. */
+        int[] legacy = GraffitiRaster.blur(GraffitiRaster.halo(GraffitiRaster.composite(picture, true), 8, 8, 2F, 1F), 8, 8, 1F);
+        GraffitiRaster.Rendered rendered = GraffitiRaster.render(picture, true, 1F, 1F, 2F, GraffitiEffects.LIGHT_NORMAL, 2);
+
+        require(java.util.Arrays.equals(legacy, rendered.pixels()));
+        require(rendered.lights().size() == 2 && rendered.lights().get(0).type() == GraffitiEffects.LIGHT_NORMAL);
+        require(GraffitiRaster.render(picture, false, 1F, 1F, 2F, 0, 2).pixels() == null);
+
+        /* A layer painted with a blur keeps it; the one under it stays sharp. */
+        CanvasLayerData blurred = picture.addLayer(1, true);
+
+        blurred.effects = GraffitiEffects.DEFAULT.withBlur(3F).withLight(GraffitiEffects.LIGHT_NEGATIVE);
+        blurred.pixels[36] = 0xFFFFFFFF;
+
+        GraffitiRaster.Rendered mixed = GraffitiRaster.render(picture, true, 0F, 1F, 0F, GraffitiEffects.LIGHT_NORMAL, 2);
+
+        require((mixed.pixels()[9] >>> 24) == 255 && ((mixed.pixels()[9] >> 16) & 255) > 150 && (mixed.pixels()[9] & 255) < 40);
+        require(((mixed.pixels()[36] >>> 24) & 255) < 255 && ((mixed.pixels()[35] >>> 24) & 255) > 0);
+        require(mixed.lights().stream().anyMatch((light) -> light.type() == GraffitiEffects.LIGHT_NEGATIVE));
+        require(Math.abs(mixed.lights().stream().map(GraffitiRaster.Light::weight).reduce(0F, Float::sum) - 1F) < 1e-4F);
+
+        /* Effects survive saving, and a layer of an old picture reads back without them. */
+        GraffitiPicture copy = GraffitiPicture.fromData(picture.toData());
+
+        require(copy.layers.get(0).effects == null && blurred.effects.equals(copy.layers.get(1).effects));
+
+        /* Every kind of light keeps the paint itself on top of its halo. */
+        for (int type = 0; type < GraffitiEffects.LIGHT_TYPES; type++)
+        {
+            int[] halo = GraffitiRaster.halo(new int[] {0, 0, 0xFFFFFFFF, 0, 0}, 5, 1, 1F, 1F, type);
+
+            require(((halo[2] >>> 24) & 255) > 0);
+        }
+
+        /* A finer light grid splits the paint into more lights. */
+        int[] glow = new int[16 * 16];
+
+        java.util.Arrays.fill(glow, 0xFFFFFFFF);
+        require(GraffitiRaster.lights(glow, 16, 16, 1, 0).size() == 1 && GraffitiRaster.lights(glow, 16, 16, 8, 0).size() == 64);
     }
 
     /* Frames at 10, 12 and 14: the cycle lasts 6 ticks on its own, or as long as it is told. */

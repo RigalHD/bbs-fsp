@@ -26,6 +26,8 @@ public class UIGraffitiFormPanel extends UIFormPanel<GraffitiForm>
         this.options.add(GraffitiControls.animation(() -> this.session));
         this.options.add(GraffitiControls.view(() -> this.session));
         this.options.add(GraffitiControls.effects(() -> this.session));
+        this.options.add(GraffitiControls.light(() -> this.session));
+        this.options.add(GraffitiControls.binding(() -> this.session));
     }
 
     /**

@@ -54,6 +54,12 @@ public final class BbsFspKeys
         return SHAPES[shape.ordinal()];
     }
 
+    /** The name of one of the addon's curve channels ({@code fsp_storm} -> {@code bbs_fsp.curve.storm}). */
+    public static IKey curve(String channel)
+    {
+        return L10n.lang("bbs_fsp.curve." + (channel.startsWith("fsp_") ? channel.substring(4) : channel));
+    }
+
     private static IKey[] keys(Enum<?>[] values, String prefix)
     {
         IKey[] keys = new IKey[values.length];

@@ -9,6 +9,7 @@ import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
 import mchorse.bbs_mod.graphics.texture.Texture;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.utils.colors.Colors;
+import org.joml.Matrix4f;
 
 /**
  * Draws a graffiti as BBS draws a billboard, once per image: the onion skin of the previous
@@ -60,6 +61,29 @@ public class GraffitiFormRenderer extends BillboardFormRenderer<GraffitiForm>
             return;
         }
 
+        /* Lights stay where the graffiti stands, whatever depth binding draws it nearer or farther. */
+        Matrix4f standing = new Matrix4f(context.stack.peek().getPositionMatrix());
+
+        context.stack.push();
+
+        try
+        {
+            if (!context.ui && !BBSRendering.isIrisShadowPass())
+            {
+                DepthBinding.apply(context.stack, context.entity, this.form.depthTarget.get(), GraffitiForm.clamped(this.form.depthMode),
+                    GraffitiForm.clamped(this.form.depthSteps), context.getTransition());
+            }
+
+            this.renderLayers(context, standing);
+        }
+        finally
+        {
+            context.stack.pop();
+        }
+    }
+
+    private void renderLayers(FormRenderingContext context, Matrix4f standing)
+    {
         GraffitiScene.capture(this.form, this.picture, context);
 
         if (context.isPicking())
@@ -85,7 +109,7 @@ public class GraffitiFormRenderer extends BillboardFormRenderer<GraffitiForm>
         if (glow.texture() != null && !BBSRendering.isIrisShadowPass())
         {
             this.renderPass(context, GraffitiTextures.Kind.GLOW, true);
-            GraffitiLights.register(this.form, context, glow.lights(), halfWidth(this.picture), halfHeight(this.picture));
+            GraffitiLights.register(this.form, context, standing, glow.lights(), halfWidth(this.picture), halfHeight(this.picture));
         }
     }
 

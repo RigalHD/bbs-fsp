@@ -23,6 +23,9 @@ config = "bbs_fsp.mixins.json"
 [[mixins]]
 config = "bbs_fsp.client.mixins.json"
 
+[[mixins]]
+config = "bbs_fsp.world.mixins.json"
+
 [[dependencies.bbs_fsp]]
 modId = "neoforge"
 type = "required"

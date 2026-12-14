@@ -40,14 +40,25 @@ public final class GraffitiTextures
         ONION
     }
 
-    public record Settings(float blur, float glow, float glowRadius, float onion)
+    /**
+     * The graffiti's own effects (layers painted with effects of their own add theirs on top),
+     * the kind of light of the layers that follow it, how finely its light is split and the
+     * opacity of an onion skin.
+     */
+    public record Settings(float blur, float glow, float glowRadius, int light, int lightDetail, float onion)
     {
-        public static final Settings NONE = new Settings(0F, 0F, 0F, 1F);
+        public static final Settings NONE = new Settings(0F, 0F, 0F, 0, GraffitiRaster.LIGHT_GRID, 1F);
+
+        public Settings(float blur, float glow, float glowRadius, float onion)
+        {
+            this(blur, glow, glowRadius, 0, GraffitiRaster.LIGHT_GRID, onion);
+        }
 
         /** The effects of a graffiti as it is drawn now. */
         public static Settings of(GraffitiForm form)
         {
-            return new Settings(GraffitiForm.clamped(form.blur), GraffitiForm.clamped(form.glow), GraffitiForm.clamped(form.glowRadius), 1F);
+            return new Settings(GraffitiForm.clamped(form.blur), GraffitiForm.clamped(form.glow), GraffitiForm.clamped(form.glowRadius),
+                GraffitiForm.clamped(form.lightType), GraffitiForm.clamped(form.lightDetail), 1F);
         }
     }
 
@@ -117,35 +128,36 @@ public final class GraffitiTextures
     {
         int width = picture.width;
         int height = picture.height;
-        int[] pixels = switch (kind)
-        {
-            case PLAIN -> GraffitiRaster.composite(picture, false);
-            case GLOW -> GraffitiRaster.composite(picture, true);
-            case ALL, ONION -> GraffitiRaster.compositeAll(picture);
-        };
+        int[] pixels;
 
         entry.stamp = picture.getStamp();
         entry.settings = settings;
-        entry.lights = kind == Kind.GLOW ? GraffitiRaster.lights(pixels, width, height) : List.of();
+        entry.lights = List.of();
+
+        if (kind == Kind.PLAIN || kind == Kind.GLOW)
+        {
+            /* Every layer with the effects it was painted with: blur, halo and the kind of light. */
+            GraffitiRaster.Rendered rendered = GraffitiRaster.render(picture, kind == Kind.GLOW, settings.blur(), settings.glow(),
+                settings.glowRadius(), settings.light(), settings.lightDetail());
+
+            pixels = rendered.pixels();
+            entry.lights = List.copyOf(rendered.lights());
+        }
+        else
+        {
+            pixels = GraffitiRaster.compositeAll(picture);
+
+            if (pixels != null && kind == Kind.ONION)
+            {
+                pixels = GraffitiRaster.fade(pixels, settings.onion());
+            }
+        }
+
         entry.empty = pixels == null;
 
         if (pixels == null)
         {
             return;
-        }
-
-        if (kind == Kind.GLOW)
-        {
-            pixels = GraffitiRaster.halo(pixels, width, height, settings.glowRadius(), settings.glow());
-        }
-
-        if (kind == Kind.PLAIN || kind == Kind.GLOW)
-        {
-            pixels = GraffitiRaster.blur(pixels, width, height, settings.blur());
-        }
-        else if (kind == Kind.ONION)
-        {
-            pixels = GraffitiRaster.fade(pixels, settings.onion());
         }
 
         Pixels image = Pixels.fromIntArray(width, height, pixels);

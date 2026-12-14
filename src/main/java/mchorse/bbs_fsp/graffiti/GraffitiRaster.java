@@ -14,14 +14,168 @@ import java.util.List;
  */
 public final class GraffitiRaster
 {
-    /** Cells per side of the grid glowing paint is gathered in, one light per lit cell. */
+    /** Cells per side of the grid glowing paint is gathered in, one light per lit cell (before 0.4.0). */
     public static final int LIGHT_GRID = 2;
+
+    /** The finest light grid: a light per few pixels of glowing paint. */
+    public static final int MAX_LIGHT_GRID = 16;
+
+    /** The most lights a graffiti gives at once. */
+    public static final int MAX_LIGHTS = 256;
 
     private GraffitiRaster()
     {}
 
-    public record Light(float u, float v, float red, float green, float blue, float weight)
+    /**
+     * A light of glowing paint: where it is (0..1 of the picture, v down), its colour, its share of
+     * the graffiti's light and its kind ({@link GraffitiEffects#LIGHT_NORMAL} and the rest).
+     */
+    public record Light(float u, float v, float red, float green, float blue, float weight, int type)
+    {
+        public Light(float u, float v, float red, float green, float blue, float weight)
+        {
+            this(u, v, red, green, blue, weight, GraffitiEffects.LIGHT_NORMAL);
+        }
+    }
+
+    /** What a layer is drawn with: its own effects, on top of the graffiti's settings. */
+    public static GraffitiEffects effective(CanvasLayerData layer, float formBlur, float formGlow, float formGlowRadius, int formLight)
+    {
+        GraffitiEffects own = layer.effects;
+
+        if (own == null)
+        {
+            return new GraffitiEffects(formBlur, formGlow, formGlowRadius, formLight);
+        }
+
+        return new GraffitiEffects(own.blur() + formBlur, own.glow() * formGlow, own.glowRadius(), own.light());
+    }
+
+    /** The result of {@link #render}: the finished image and the lights of its glowing paint. */
+    public record Rendered(int[] pixels, List<Light> lights)
     {}
+
+    /**
+     * The plain or the glowing image with every layer's own effects: layers that sit next to each
+     * other with the same effects are composited together and then blurred (and haloed) as one,
+     * so a picture painted before per-layer effects existed comes out exactly as it used to.
+     * Returns null pixels when nothing shows.
+     */
+    public static Rendered render(GraffitiPicture picture, boolean glow, float formBlur, float formGlow, float formGlowRadius,
+        int formLight, int lightGrid)
+    {
+        int width = picture.width;
+        int height = picture.height;
+        int[] result = null;
+        List<Light> lights = new ArrayList<>();
+        int[] group = null;
+        GraffitiEffects groupEffects = null;
+
+        for (CanvasLayerData layer : picture.layers)
+        {
+            if (!layer.visible || layer.glow != glow || layer.opacity <= 0F || layer.pixels.length != picture.pixelCount())
+            {
+                continue;
+            }
+
+            GraffitiEffects effects = effective(layer, formBlur, formGlow, formGlowRadius, formLight);
+
+            if (!glow)
+            {
+                /* Plain paint has no halo or light: only its blur sets it apart. */
+                effects = new GraffitiEffects(effects.blur(), 0F, 0F, GraffitiEffects.LIGHT_NORMAL);
+            }
+
+            if (group != null && !effects.equals(groupEffects))
+            {
+                result = finishGroup(result, group, groupEffects, glow, width, height, lightGrid, lights);
+                group = null;
+            }
+
+            for (int i = 0; i < layer.pixels.length; i++)
+            {
+                int pixel = layer.pixels[i];
+
+                if ((pixel >>> 24) == 0)
+                {
+                    continue;
+                }
+
+                if (group == null)
+                {
+                    group = new int[picture.pixelCount()];
+                }
+
+                group[i] = over(group[i], pixel, layer.opacity);
+            }
+
+            if (group != null)
+            {
+                groupEffects = effects;
+            }
+        }
+
+        if (group != null)
+        {
+            result = finishGroup(result, group, groupEffects, glow, width, height, lightGrid, lights);
+        }
+
+        if (lights.size() > MAX_LIGHTS)
+        {
+            /* IRLights takes a couple of thousand lights a frame for the whole world: keep the strongest. */
+            lights.sort((a, b) -> Float.compare(b.weight(), a.weight()));
+            lights.subList(MAX_LIGHTS, lights.size()).clear();
+        }
+
+        if (!lights.isEmpty())
+        {
+            float total = 0F;
+
+            for (Light light : lights)
+            {
+                total += light.weight();
+            }
+
+            for (int i = 0; i < lights.size(); i++)
+            {
+                Light light = lights.get(i);
+
+                lights.set(i, new Light(light.u(), light.v(), light.red(), light.green(), light.blue(), light.weight() / total, light.type()));
+            }
+        }
+
+        return new Rendered(result, lights);
+    }
+
+    private static int[] finishGroup(int[] result, int[] group, GraffitiEffects effects, boolean glow, int width, int height, int lightGrid, List<Light> lights)
+    {
+        if (glow)
+        {
+            for (Light light : rawLights(group, width, height, lightGrid, effects.light()))
+            {
+                lights.add(light);
+            }
+
+            group = halo(group, width, height, effects.glowRadius(), effects.glow(), effects.light());
+        }
+
+        group = blur(group, width, height, effects.blur());
+
+        if (result == null)
+        {
+            return group;
+        }
+
+        for (int i = 0; i < group.length; i++)
+        {
+            if ((group[i] >>> 24) != 0)
+            {
+                result[i] = over(result[i], group[i], 1F);
+            }
+        }
+
+        return result;
+    }
 
     public static int over(int destination, int source, float opacity)
     {
@@ -122,22 +276,110 @@ public final class GraffitiRaster
     /** Glowing paint over a soft halo of its own colours. */
     public static int[] halo(int[] glow, int width, int height, float radius, float strength)
     {
+        return halo(glow, width, height, radius, strength, GraffitiEffects.LIGHT_NORMAL);
+    }
+
+    /**
+     * Glowing paint over the halo of its kind of light: soft (normal), wide and misty (foggy), a
+     * dark shadow of the complementary colour (negative), hard bands with an ink outline (cartoon)
+     * or a wide bloom with the paint smeared into it (blurring).
+     */
+    public static int[] halo(int[] glow, int width, int height, float radius, float strength, int type)
+    {
         if (radius <= 0.05F || strength <= 0F)
         {
-            return glow.clone();
+            return type == GraffitiEffects.LIGHT_BLURRING ? blur(glow, width, height, Math.max(0.6F, radius)) : glow.clone();
         }
 
-        int[] halo = blur(glow, width, height, radius);
+        return switch (type)
+        {
+            case GraffitiEffects.LIGHT_FOGGY -> softHalo(glow, blur(glow, width, height, radius * 2.2F), strength * 0.6F, glow);
+            case GraffitiEffects.LIGHT_NEGATIVE -> negativeHalo(glow, blur(glow, width, height, radius * 1.4F), strength);
+            case GraffitiEffects.LIGHT_CARTOON -> cartoonHalo(glow, blur(glow, width, height, radius), strength, width, height);
+            case GraffitiEffects.LIGHT_BLURRING -> softHalo(glow, blur(glow, width, height, radius * 1.8F), strength * 1.2F,
+                blur(glow, width, height, Math.max(0.6F, radius * 0.45F)));
+            default -> softHalo(glow, blur(glow, width, height, radius), strength, glow);
+        };
+    }
 
+    private static int[] softHalo(int[] glow, int[] halo, float strength, int[] core)
+    {
         for (int i = 0; i < halo.length; i++)
         {
             int pixel = halo[i];
             int alpha = Math.min(255, Math.round(((pixel >>> 24) & 255) * strength));
 
-            halo[i] = over((pixel & 0x00FFFFFF) | (alpha << 24), glow[i], 1F);
+            halo[i] = over((pixel & 0x00FFFFFF) | (alpha << 24), core[i], 1F);
         }
 
         return halo;
+    }
+
+    /** A shadow around the paint: dark, faintly of the paint's complementary colour. */
+    private static int[] negativeHalo(int[] glow, int[] halo, float strength)
+    {
+        for (int i = 0; i < halo.length; i++)
+        {
+            int pixel = halo[i];
+            int alpha = Math.min(255, Math.round(((pixel >>> 24) & 255) * Math.min(1F, strength * 0.9F)));
+            int red = Math.round((255 - ((pixel >> 16) & 255)) * 0.18F);
+            int green = Math.round((255 - ((pixel >> 8) & 255)) * 0.18F);
+            int blue = Math.round((255 - (pixel & 255)) * 0.18F);
+
+            halo[i] = over((alpha << 24) | (red << 16) | (green << 8) | blue, glow[i], 1F);
+        }
+
+        return halo;
+    }
+
+    /** The halo cut into three flat bands, with a dark ink line around the outermost one. */
+    private static int[] cartoonHalo(int[] glow, int[] halo, float strength, int width, int height)
+    {
+        int[] bands = new int[halo.length];
+        int[] result = new int[halo.length];
+
+        for (int i = 0; i < halo.length; i++)
+        {
+            float alpha = ((halo[i] >>> 24) & 255) / 255F * strength;
+
+            bands[i] = alpha > 0.6F ? 3 : alpha > 0.3F ? 2 : alpha > 0.07F ? 1 : 0;
+        }
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * width + x;
+                int band = bands[i];
+
+                if (band == 0)
+                {
+                    continue;
+                }
+
+                boolean edge = x == 0 || y == 0 || x == width - 1 || y == height - 1
+                    || bands[i - 1] == 0 || bands[i + 1] == 0 || bands[i - width] == 0 || bands[i + width] == 0;
+                int pixel = halo[i];
+
+                if (edge)
+                {
+                    result[i] = 0xF0101018;
+                }
+                else
+                {
+                    int alpha = band == 3 ? 235 : band == 2 ? 170 : 105;
+
+                    result[i] = (pixel & 0x00FFFFFF) | (alpha << 24);
+                }
+            }
+        }
+
+        for (int i = 0; i < result.length; i++)
+        {
+            result[i] = over(result[i], glow[i], 1F);
+        }
+
+        return result;
     }
 
     /** Multiplies the alpha of every pixel, for onion skins. */
@@ -161,6 +403,38 @@ public final class GraffitiRaster
      */
     public static List<Light> lights(int[] glow, int width, int height)
     {
+        return lights(glow, width, height, LIGHT_GRID, GraffitiEffects.LIGHT_NORMAL);
+    }
+
+    /**
+     * Glowing paint gathered into a grid of up to {@code grid}² lights: the finer the grid, the
+     * closer each light is to the pixels that give it, down to a light per few pixels. Each light
+     * sits at the brightness weighted centre of its cell and has the cell's average colour; its
+     * weight is its share of all the glowing paint.
+     */
+    public static List<Light> lights(int[] glow, int width, int height, int grid, int type)
+    {
+        List<Light> lights = rawLights(glow, width, height, grid, type);
+        float total = 0F;
+
+        for (Light light : lights)
+        {
+            total += light.weight();
+        }
+
+        for (int i = 0; i < lights.size(); i++)
+        {
+            Light light = lights.get(i);
+
+            lights.set(i, new Light(light.u(), light.v(), light.red(), light.green(), light.blue(), light.weight() / total, light.type()));
+        }
+
+        return lights;
+    }
+
+    /** {@link #lights(int[], int, int, int, int)} with weights in glowing pixels rather than shares. */
+    private static List<Light> rawLights(int[] glow, int width, int height, int grid, int type)
+    {
         List<Light> lights = new ArrayList<>();
 
         if (glow == null)
@@ -168,18 +442,19 @@ public final class GraffitiRaster
             return lights;
         }
 
-        int cells = LIGHT_GRID * LIGHT_GRID;
+        grid = Math.max(1, Math.min(MAX_LIGHT_GRID, grid));
+
+        int cells = grid * grid;
         float[] sum = new float[cells];
         float[] u = new float[cells];
         float[] v = new float[cells];
         float[] red = new float[cells];
         float[] green = new float[cells];
         float[] blue = new float[cells];
-        float total = 0F;
 
         for (int y = 0; y < height; y++)
         {
-            int cellY = Math.min(LIGHT_GRID - 1, y * LIGHT_GRID / height);
+            int cellY = Math.min(grid - 1, y * grid / height);
 
             for (int x = 0; x < width; x++)
             {
@@ -191,7 +466,7 @@ public final class GraffitiRaster
                     continue;
                 }
 
-                int cell = cellY * LIGHT_GRID + Math.min(LIGHT_GRID - 1, x * LIGHT_GRID / width);
+                int cell = cellY * grid + Math.min(grid - 1, x * grid / width);
 
                 sum[cell] += alpha;
                 u[cell] += (x + 0.5F) / width * alpha;
@@ -199,7 +474,6 @@ public final class GraffitiRaster
                 red[cell] += ((pixel >> 16) & 255) / 255F * alpha;
                 green[cell] += ((pixel >> 8) & 255) / 255F * alpha;
                 blue[cell] += (pixel & 255) / 255F * alpha;
-                total += alpha;
             }
         }
 
@@ -208,7 +482,7 @@ public final class GraffitiRaster
             if (sum[i] > 0F)
             {
                 lights.add(new Light(u[i] / sum[i], v[i] / sum[i], red[i] / sum[i], green[i] / sum[i],
-                    blue[i] / sum[i], sum[i] / total));
+                    blue[i] / sum[i], sum[i], type));
             }
         }
 

@@ -63,10 +63,19 @@ loom {
     }
 }
 
+/* The sky and the weather of the curve clip: one set of mixins for 1.20.1 to 1.21.1, whose sky and
+ * weather are drawn the same way, and one for 1.21.11. */
+def worldSources = targetProperty('world_sources')
+
 sourceSets {
     client {
         java {
             srcDir "src/${platform}/client/java"
+            srcDir "src/${worldSources}/client/java"
+        }
+
+        resources {
+            srcDir "src/${worldSources}/client/resources"
         }
     }
 }
@@ -214,6 +223,16 @@ processResources {
     inputs.properties properties
 
     filesMatching(['fabric.mod.json', '*.mixins.json']) {
+        expand properties
+    }
+}
+
+processClientResources {
+    def properties = [mixin_java: "JAVA_${javaVersion}"]
+
+    inputs.properties properties
+
+    filesMatching('*.mixins.json') {
         expand properties
     }
 }

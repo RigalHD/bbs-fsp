@@ -1,6 +1,7 @@
 package mchorse.bbs_fsp.render;
 
 import mchorse.bbs_fsp.BbsFspMod;
+import mchorse.bbs_fsp.graffiti.GraffitiEffects;
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
 import mchorse.bbs_fsp.graffiti.GraffitiRaster;
 import mchorse.bbs_mod.client.BBSRendering;
@@ -79,6 +80,19 @@ public final class GraffitiLights
     public static void register(GraffitiForm form, FormRenderingContext context, List<GraffitiRaster.Light> lights,
         float halfWidth, float halfHeight)
     {
+        register(form, context, context.stack.peek().getPositionMatrix(), lights, halfWidth, halfHeight);
+    }
+
+    /**
+     * Registers the lights of glowing paint, placed by the given position matrix (the graffiti
+     * where it stands, even when a depth binding draws it nearer or farther). Each light sends
+     * out about the share of the paint it stands for, and its kind decides how: foggy light also
+     * lights the air, negative light takes light away, cartoon light is hard and flat, blurring
+     * light is wide and soft.
+     */
+    public static void register(GraffitiForm form, FormRenderingContext context, Matrix4f position, List<GraffitiRaster.Light> lights,
+        float halfWidth, float halfHeight)
+    {
         float intensity = GraffitiForm.clamped(form.lightIntensity);
         float radius = GraffitiForm.clamped(form.lightRadius);
 
@@ -89,9 +103,13 @@ public final class GraffitiLights
             return;
         }
 
+        float softness = GraffitiForm.clamped(form.lightSoftness);
+        int targets = GraffitiForm.clamped(form.lightTargets);
+        boolean entitiesOnly = targets == GraffitiForm.LIGHT_MODELS;
+        boolean blocksOnly = targets == GraffitiForm.LIGHT_BLOCKS;
         Matrix4f world = new Matrix4f().set(GraffitiRenderBridge.inverseViewRotation())
             .mul(GraffitiRenderBridge.modelView())
-            .mul(context.stack.peek().getPositionMatrix());
+            .mul(position);
         Vec3d camera = GraffitiRenderBridge.cameraPosition();
         Vector3f normal = world.transformDirection(new Vector3f(0F, 0F, 1F)).normalize();
         Vector3f toCamera = world.transformPosition(new Vector3f()).negate();
@@ -109,16 +127,53 @@ public final class GraffitiLights
                 (light.u() * 2F - 1F) * halfWidth,
                 (1F - light.v() * 2F) * halfHeight,
                 0F)).add(normal.x * FRONT_OFFSET, normal.y * FRONT_OFFSET, normal.z * FRONT_OFFSET);
+            /* A light's strength follows the share of paint it stands for, yet many small lights
+             * of a fine light grid together stay about as bright as a few big ones. */
+            float strength = intensity * (float) Math.sqrt(light.weight());
+            float red = light.red();
+            float green = light.green();
+            float blue = light.blue();
+            float lightRadius = radius;
+            float anisotropy = 0F;
+            float density = 0F;
+            float bulb = softness;
+
+            switch (light.type())
+            {
+                case GraffitiEffects.LIGHT_FOGGY ->
+                {
+                    density = 0.6F;
+                    anisotropy = 0.3F;
+                    lightRadius = radius * 1.25F;
+                    bulb = Math.max(softness, 0.5F);
+                }
+                case GraffitiEffects.LIGHT_NEGATIVE -> strength = -strength;
+                case GraffitiEffects.LIGHT_CARTOON ->
+                {
+                    red = posterize(red);
+                    green = posterize(green);
+                    blue = posterize(blue);
+                    bulb = 0F;
+                }
+                case GraffitiEffects.LIGHT_BLURRING ->
+                {
+                    lightRadius = radius * 1.6F;
+                    bulb = Math.max(softness, 1.5F);
+                    strength *= 0.8F;
+                }
+                default ->
+                {}
+            }
 
             try
             {
                 registerPoint.invoke(
                     camera.x + point.x, camera.y + point.y, camera.z + point.z,
-                    light.red(), light.green(), light.blue(),
-                    intensity * (0.25F + 0.75F * light.weight()), radius,
-                    false, false,
-                    0F, 0F, 0F, 0.1F,
-                    false, ((long) System.identityHashCode(form) << 8) | i);
+                    red, green, blue,
+                    strength, lightRadius,
+                    entitiesOnly, blocksOnly,
+                    anisotropy, density, 0F, bulb,
+                    false, ((long) System.identityHashCode(form) << 12) | i);
             }
             catch (Throwable e)
             {
@@ -128,5 +183,11 @@ public final class GraffitiLights
                 return;
             }
         }
+    }
+
+    /** A colour channel cut to four flat levels, for comic-like light. */
+    private static float posterize(float channel)
+    {
+        return Math.round(Math.max(0F, Math.min(1F, channel)) * 3F) / 3F;
     }
 }

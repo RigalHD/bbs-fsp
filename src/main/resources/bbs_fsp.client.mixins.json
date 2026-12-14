@@ -4,10 +4,12 @@
     "compatibilityLevel": "${mixin_java}",
     "client": [
         "BBSRenderingMixin",
+        "CurveClipMixin",
         "CanvasMouseMixin",
         "ExtraFormSectionMixin",
         "ModelManagerMixin",
         "UIBaseMenuMixin",
+        "UICurveClipMixin",
         "UIFilmPreviewMixin",
         "UIOrbitCameraMixin"
     ],

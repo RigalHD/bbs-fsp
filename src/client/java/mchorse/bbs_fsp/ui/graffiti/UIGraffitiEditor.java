@@ -6,6 +6,7 @@ import mchorse.bbs_fsp.canvas.brush.CanvasBrush;
 import mchorse.bbs_fsp.canvas.brush.CanvasBrushSet;
 import mchorse.bbs_fsp.canvas.brush.CanvasStroke;
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
+import mchorse.bbs_fsp.graffiti.GraffitiEffects;
 import mchorse.bbs_fsp.graffiti.GraffitiPicture;
 import mchorse.bbs_fsp.graffiti.GraffitiRaster;
 import mchorse.bbs_fsp.render.CanvasDraw;
@@ -89,6 +90,8 @@ public final class UIGraffitiEditor extends UIElement
     private static boolean glowPaint;
     private static boolean filledShapes;
     private static float paintOpacity = 1F;
+    /** The effects new strokes are painted with; null until they are changed, then strokes go to layers that carry them. */
+    private static GraffitiEffects paintEffects;
     private static int frameLength = 2;
 
     private final GraffitiSession session;
@@ -390,7 +393,12 @@ public final class UIGraffitiEditor extends UIElement
             );
         }
 
-        sidebar.add(GraffitiControls.effects(this::getSession));
+        UIIcon applyEffects = this.layerIcon(Icons.DROP, GraffitiKeys.LAYER_APPLY_EFFECTS,
+            (picture) -> this.getSelectedLayer(picture).effects = paintEffects());
+
+        sidebar.add(GraffitiControls.paintEffects(UIGraffitiEditor::paintEffects, (effects) -> paintEffects = effects));
+        sidebar.add(UI.row(0, 0, 20, applyEffects));
+        sidebar.add(GraffitiControls.light(this::getSession));
         sidebar.add(GraffitiControls.animation(this::getSession));
         sidebar.add(GraffitiControls.view(this::getSession));
     }
@@ -751,8 +759,83 @@ public final class UIGraffitiEditor extends UIElement
         this.finishStroke();
     }
 
-    /** The layer a stroke lands on: the selected one, or with glowing paint the glowing layer nearest above it. */
+    public static GraffitiEffects paintEffects()
+    {
+        return paintEffects == null ? GraffitiEffects.DEFAULT : paintEffects;
+    }
+
+    /**
+     * The layer a stroke lands on: the selected one, or with glowing paint the glowing layer
+     * nearest above it. Once the paint effects were changed, a layer painted with other effects
+     * is left as it is and the stroke goes to a new layer above it with the current ones, so a
+     * blur or a glow changes only what is painted from then on.
+     */
     private CanvasLayerData paintLayer(GraffitiPicture picture)
+    {
+        CanvasLayerData layer = this.targetLayer(picture);
+
+        if (paintEffects == null || this.paintsLike(layer, paintEffects))
+        {
+            return layer;
+        }
+
+        if (isEmpty(layer))
+        {
+            layer.effects = paintEffects;
+
+            return layer;
+        }
+
+        CanvasLayerData added = picture.addLayer(picture.indexOf(layer.id) + 1, layer.glow);
+
+        if (added == null)
+        {
+            return layer;
+        }
+
+        if (added.glow)
+        {
+            added.name = GraffitiKeys.LAYER_GLOW_NAME.get();
+        }
+
+        added.effects = paintEffects;
+        this.selectedLayer = added.id;
+
+        return added;
+    }
+
+    /** Whether paint with the given effects would look the same on this layer as the layer's own does. */
+    private boolean paintsLike(CanvasLayerData layer, GraffitiEffects effects)
+    {
+        GraffitiSession session = this.getSession();
+        float blur = session.getSetting((form) -> form.blur, 0F);
+        float glow = session.getSetting((form) -> form.glow, 1F);
+        float radius = session.getSetting((form) -> form.glowRadius, 2F);
+        int light = session.getSetting((form) -> form.lightType, GraffitiEffects.LIGHT_NORMAL);
+        CanvasLayerData probe = new CanvasLayerData(1, 1);
+
+        probe.effects = effects;
+
+        GraffitiEffects own = GraffitiRaster.effective(layer, blur, glow, radius, light);
+        GraffitiEffects wanted = GraffitiRaster.effective(probe, blur, glow, radius, light);
+
+        return layer.glow ? own.equals(wanted) : own.blur() == wanted.blur();
+    }
+
+    private static boolean isEmpty(CanvasLayerData layer)
+    {
+        for (int pixel : layer.pixels)
+        {
+            if ((pixel >>> 24) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private CanvasLayerData targetLayer(GraffitiPicture picture)
     {
         CanvasLayerData selected = this.getSelectedLayer(picture);
 

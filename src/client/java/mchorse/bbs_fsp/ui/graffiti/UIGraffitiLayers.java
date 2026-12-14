@@ -62,6 +62,12 @@ public final class UIGraffitiLayers extends UIElement
                 context.batcher.icon(layer.visible ? Icons.VISIBLE : Icons.INVISIBLE, Colors.WHITE, this.area.x + 1, y + 1);
                 context.batcher.icon(Icons.SUN, layer.glow ? 0xFFFFD040 : 0x50FFFFFF, this.area.x + 1 + ICON, y + 1);
                 context.batcher.text(this.editor.layerName(layer), this.area.x + 4 + ICON * 2, y + 5, Colors.WHITE, false);
+
+                if (layer.effects != null)
+                {
+                    /* Painted with effects of its own. */
+                    context.batcher.text("fx", this.area.ex() - 14, y + 5, 0xFF9FD8FF, false);
+                }
             }
         }
 

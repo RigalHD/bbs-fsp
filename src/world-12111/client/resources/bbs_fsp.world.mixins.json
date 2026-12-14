@@ -1,0 +1,14 @@
+{
+    "required": true,
+    "package": "mchorse.bbs_fsp.mixin.world",
+    "compatibilityLevel": "${mixin_java}",
+    "client": [
+        "SkyRenderingMixin",
+        "WeatherFogMixin",
+        "WeatherRenderingMixin",
+        "WeatherWorldMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}
