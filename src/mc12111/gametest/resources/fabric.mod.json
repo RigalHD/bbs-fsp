@@ -5,8 +5,8 @@
     "name": "BBS FSP in-game checks",
     "environment": "client",
     "entrypoints": {
-        "client": ["mchorse.bbs_fsp.test.TestSilence"],
-        "fabric-client-gametest": ["mchorse.bbs_fsp.test.BBModelClientGameTest", "mchorse.bbs_fsp.test.GraffitiClientGameTest", "mchorse.bbs_fsp.test.CanvasClientGameTest"]
+        "client": ["mchorse.bbs_fsp.test.TestSilence", "mchorse.bbs_fsp.test.MixinAudit"],
+        "fabric-client-gametest": ["mchorse.bbs_fsp.test.BBModelClientGameTest", "mchorse.bbs_fsp.test.GraffitiClientGameTest", "mchorse.bbs_fsp.test.CanvasClientGameTest", "mchorse.bbs_fsp.test.FeaturesClientGameTest"]
     },
     "depends": {
         "bbs_fsp": "*"

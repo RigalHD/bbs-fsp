@@ -28,39 +28,44 @@ public abstract class SkyRendererMixin
     @Unique
     private static final String SET_TEXTURE = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderTexture(ILnet/minecraft/util/Identifier;)V";
 
+    /* The handlers are static: Minecraft also has a static renderSky(BufferBuilder, float), and on
+     * some versions the selector reaches it as well; a static handler is allowed in both, and
+     * that one simply has none of the calls the handlers look for. The sky is drawn on the
+     * render thread only, so one static alpha is enough. */
+
     /** The sky's own alpha (the rain hides the sun and the moon), kept for the moon after the sun is tinted. */
     @Unique
-    private float bbsFsp$skyAlpha = 1F;
+    private static float bbsFsp$skyAlpha = 1F;
 
     @ModifyExpressionValue(method = {SKY_1204, SKY_1211}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;getSkyAngle(F)F"), require = 1)
-    private float bbsFsp$turnSky(float angle)
+    private static float bbsFsp$turnSky(float angle)
     {
         return angle + FspCurves.skyAngleOffset();
     }
 
     @ModifyExpressionValue(method = {SKY_1204, SKY_1211}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;getSkyAngleRadians(F)F"), require = 1)
-    private float bbsFsp$turnSkyRadians(float angle)
+    private static float bbsFsp$turnSkyRadians(float angle)
     {
         return angle + FspCurves.skyAngleOffset() * (float) (Math.PI * 2D);
     }
 
     @ModifyExpressionValue(method = {SKY_1204, SKY_1211}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/world/ClientWorld;getMoonPhase()I"), require = 1)
-    private int bbsFsp$moonPhase(int phase)
+    private static int bbsFsp$moonPhase(int phase)
     {
         return FspCurves.moonPhase(phase);
     }
 
     @Inject(method = {SKY_1204, SKY_1211}, at = @At(value = "INVOKE", target = SET_TEXTURE, ordinal = 0, shift = At.Shift.AFTER), require = 1)
-    private void bbsFsp$tintSun(CallbackInfo info)
+    private static void bbsFsp$tintSun(CallbackInfo info)
     {
-        this.bbsFsp$skyAlpha = RenderSystem.getShaderColor()[3];
-        bbsFsp$tint(FspCurves.color(FspCurves.SUN_COLOR), FspCurves.moonInsteadOfSun() ? 0F : this.bbsFsp$skyAlpha);
+        bbsFsp$skyAlpha = RenderSystem.getShaderColor()[3];
+        bbsFsp$tint(FspCurves.color(FspCurves.SUN_COLOR), FspCurves.moonInsteadOfSun() ? 0F : bbsFsp$skyAlpha);
     }
 
     @Inject(method = {SKY_1204, SKY_1211}, at = @At(value = "INVOKE", target = SET_TEXTURE, ordinal = 1, shift = At.Shift.AFTER), require = 1)
-    private void bbsFsp$tintMoon(CallbackInfo info)
+    private static void bbsFsp$tintMoon(CallbackInfo info)
     {
-        bbsFsp$tint(FspCurves.color(FspCurves.MOON_COLOR), this.bbsFsp$skyAlpha);
+        bbsFsp$tint(FspCurves.color(FspCurves.MOON_COLOR), bbsFsp$skyAlpha);
     }
 
     @Unique

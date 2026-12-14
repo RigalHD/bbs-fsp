@@ -327,6 +327,8 @@ public final class CanvasDevTest implements ClientModInitializer
         this.bbmodels();
         this.graffiti();
         this.references();
+        this.glowPaint();
+        this.curves();
         this.run("open the film editor", 60, (client) -> this.clip = openEditor("bbs_fsp_devtest", WIDTH, HEIGHT));
         this.run("editor is shown", 2, (client) ->
         {
@@ -782,6 +784,218 @@ public final class CanvasDevTest implements ClientModInitializer
             UIFilmPanel panel = BBSModClient.getDashboard().getPanel(UIFilmPanel.class);
 
             panel.showPanel(panel.replayEditor);
+        });
+    }
+
+    private void curves()
+    {
+        this.run("curve weather", 40, (client) ->
+        {
+            skipOnboarding();
+
+            UIDashboard dashboard = BBSModClient.getDashboard();
+
+            UIScreen.open(dashboard);
+
+            UIFilmPanel panel = dashboard.getPanel(UIFilmPanel.class);
+            Film film = new Film();
+            IdleClip camera = new IdleClip();
+            CurveClip curve = new CurveClip();
+
+            dashboard.setPanel(panel);
+            film.setId("bbs_fsp_curve_devtest");
+            camera.duration.set(200);
+            camera.position.set(new Position((float) client.player.getX(), (float) client.player.getY() + 2F, (float) client.player.getZ(), 0F, -10F));
+            curve.duration.set(200);
+            curve.layer.set(1);
+            curve.channels.addChannel(FspCurves.SNOW).insert(0, 1D);
+            curve.channels.addChannel(FspCurves.FOG).insert(0, 0.6D);
+            curve.channels.addChannel(FspCurves.SUN_ROTATION_X).insert(0, 30D);
+            film.camera.addClip(camera);
+            film.camera.addClip(curve);
+
+            panel.fill(film);
+            panel.showPanel(panel.cameraEditor);
+            panel.setCursor(0);
+        });
+        this.run("curve values", 5, (client) ->
+        {
+            require(FspCurves.snows(), "the curve clip makes it snow");
+            require(FspCurves.fogDensity() > 0F, "the curve clip thickens the fog");
+            require(Math.abs(FspCurves.sunRotationX() - 30F) < 0.01F, "the curve clip tilts the sun");
+            require(client.world.getRainGradient(1F) > 0.5F, "the world sees the curve clip's weather");
+        });
+        this.screenshot("bbs_fsp_curve_snow_fog");
+        this.run("close the curve film", 5, (client) -> client.setScreen(null));
+    }
+
+    /** BBS's own Steve, copied out of its jar into a model folder of the test's own. */
+    private static String glowModel()
+    {
+        String id = "bbs_fsp_glow_steve";
+        java.io.File folder = BBSMod.getAssetsPath("models/" + id);
+
+        folder.mkdirs();
+
+        for (String name : new String[] {"steve.bbs.json", "steve.png", "config.json"})
+        {
+            /* through a BBS class: on NeoForge each mod is its own module and only sees its own resources */
+            try (java.io.InputStream in = BBSMod.class.getResourceAsStream("/assets/bbs/assets/models/player/steve/" + name))
+            {
+                require(in != null, "BBS's jar has the Steve model's " + name);
+                java.nio.file.Files.copy(in, new java.io.File(folder, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            catch (java.io.IOException e)
+            {
+                throw new IllegalStateException("could not copy " + name, e);
+            }
+        }
+
+        require(BBSModClient.getModels().loadModel(id) != null, "the test model loads");
+
+        return id;
+    }
+
+    private void glowPaint()
+    {
+        Link texture = Link.assets("textures/bbs_fsp_glow_devtest.png");
+
+        this.run("glow paint", 0, (client) ->
+        {
+            for (Class<?> type : new Class<?>[] {
+                mchorse.bbs_mod.ui.dashboard.textures.layers.UILayerElement.class,
+                mchorse.bbs_mod.ui.dashboard.textures.layers.UILayersPanel.class,
+                mchorse.bbs_mod.ui.dashboard.textures.UITextureEditor.class,
+                mchorse.bbs_mod.forms.renderers.ModelFormRenderer.class})
+            {
+                require(java.util.Arrays.stream(type.getDeclaredMethods()).anyMatch((m) -> m.getName().contains("bbsFsp$")),
+                    "the glow paint mixin applies to " + type.getSimpleName());
+            }
+
+            mchorse.bbs_mod.ui.dashboard.textures.data.Document document = new mchorse.bbs_mod.ui.dashboard.textures.data.Document(texture);
+            mchorse.bbs_mod.utils.resources.Pixels base = mchorse.bbs_mod.utils.resources.Pixels.fromSize(64, 64);
+            mchorse.bbs_mod.utils.resources.Pixels glow = mchorse.bbs_mod.utils.resources.Pixels.fromSize(64, 64);
+            mchorse.bbs_mod.utils.resources.Pixels cover = mchorse.bbs_mod.utils.resources.Pixels.fromSize(64, 64);
+            mchorse.bbs_mod.utils.colors.Color color = new mchorse.bbs_mod.utils.colors.Color();
+
+            for (int x = 0; x < 64; x++)
+            {
+                for (int y = 0; y < 64; y++)
+                {
+                    base.setColor(x, y, color.set(0.35F, 0.3F, 0.3F, 1F));
+                    glow.setColor(x, y, (x / 4 + y / 4) % 2 == 0 ? color.set(0.1F, 1F, 0.3F, 1F) : color.set(0F, 0F, 0F, 0F));
+                    cover.setColor(x, y, x < 8 ? color.set(0.2F, 0.2F, 0.8F, 1F) : color.set(0F, 0F, 0F, 0F));
+                }
+            }
+
+            base.rewindBuffer();
+            glow.rewindBuffer();
+            cover.rewindBuffer();
+
+            mchorse.bbs_mod.ui.dashboard.textures.data.TextureLayer glowLayer = new mchorse.bbs_mod.ui.dashboard.textures.data.TextureLayer("Glow", glow);
+
+            document.width = 64;
+            document.height = 64;
+            document.layers.add(new mchorse.bbs_mod.ui.dashboard.textures.data.TextureLayer("Base", base));
+            document.layers.add(glowLayer);
+            document.layers.add(new mchorse.bbs_mod.ui.dashboard.textures.data.TextureLayer("Cover", cover));
+            require(!mchorse.bbs_fsp.paint.GlowPaint.hasGlow(document), "a plain document doesn't glow");
+            mchorse.bbs_fsp.paint.GlowPaint.setGlow(glowLayer, true);
+            require(mchorse.bbs_fsp.paint.GlowPaint.isGlow(glowLayer) && glowLayer.name.endsWith("Glow"), "a layer turns glowing by its name");
+
+            mchorse.bbs_mod.utils.resources.Pixels flat = mchorse.bbs_fsp.paint.GlowPaint.flattenGlow(document);
+
+            require(flat.getColor(8, 0).a > 0.99F && flat.getColor(8, 0).g > 0.99F, "glowing paint is kept where nothing covers it");
+            require(flat.getColor(0, 0).a < 0.01F, "glowing paint is taken out under a plain layer above it");
+            require(flat.getColor(12, 0).a < 0.01F && flat.getColor(44, 40).a < 0.01F, "unpainted pixels don't glow");
+            flat.delete();
+
+            java.io.File file = BBSMod.getAssetsPath(texture.path);
+            java.io.File glowFile = BBSMod.getAssetsPath("textures/bbs_fsp_glow_devtest_glow.png");
+
+            file.getParentFile().mkdirs();
+
+            try
+            {
+                mchorse.bbs_mod.utils.resources.Pixels all = document.flatten();
+
+                mchorse.bbs_mod.utils.PNGEncoder.writeToFile(all, file);
+                all.delete();
+            }
+            catch (java.io.IOException e)
+            {
+                throw new IllegalStateException("could not write the test texture", e);
+            }
+
+            mchorse.bbs_fsp.paint.GlowPaint.save(texture, file, document);
+            require(glowFile.isFile() && mchorse.bbs_fsp.paint.GlowPaint.glowTexture(texture) != null, "saving writes the glowing paint beside the texture");
+            mchorse.bbs_fsp.paint.GlowPaint.setGlow(glowLayer, false);
+            mchorse.bbs_fsp.paint.GlowPaint.save(texture, file, document);
+            require(!glowFile.exists() && mchorse.bbs_fsp.paint.GlowPaint.glowTexture(texture) == null, "a texture without glowing layers loses its glowing paint");
+            mchorse.bbs_fsp.paint.GlowPaint.setGlow(glowLayer, true);
+            mchorse.bbs_fsp.paint.GlowPaint.save(texture, file, document);
+            require(mchorse.bbs_fsp.paint.GlowPaint.glowTexture(texture) != null, "glowing paint comes back on the next save");
+            require(mchorse.bbs_fsp.paint.GlowPaint.glowLink(Link.assets("textures/a_glow.png")) == null, "a glowing companion has none of its own");
+            document.delete();
+        });
+        this.run("glowing model at night", 60, (client) ->
+        {
+            skipOnboarding();
+
+            UIDashboard dashboard = BBSModClient.getDashboard();
+
+            UIScreen.open(dashboard);
+
+            UIFilmPanel panel = dashboard.getPanel(UIFilmPanel.class);
+            Film film = new Film();
+            IdleClip camera = new IdleClip();
+            double x = client.player.getX();
+            double y = client.player.getY();
+            double z = client.player.getZ();
+
+            dashboard.setPanel(panel);
+            String model = glowModel();
+
+            film.setId("bbs_fsp_glow_devtest");
+
+            for (int i = 0; i < 2; i++)
+            {
+                Replay replay = film.replays.addReplay();
+                mchorse.bbs_mod.forms.forms.ModelForm form = new mchorse.bbs_mod.forms.forms.ModelForm();
+
+                form.model.set(model);
+                form.texture.set(i == 0 ? texture : Link.assets("textures/bbs_fsp_glow_devtest_plain.png"));
+                replay.form.set(form);
+                replay.keyframes.x.insert(0, x - 0.6D + i * 1.2D);
+                replay.keyframes.y.insert(0, y + 1D);
+                replay.keyframes.z.insert(0, z - 3D);
+            }
+
+            try
+            {
+                java.nio.file.Files.copy(BBSMod.getAssetsPath(texture.path).toPath(), BBSMod.getAssetsPath("textures/bbs_fsp_glow_devtest_plain.png").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            catch (java.io.IOException e)
+            {
+                throw new IllegalStateException("could not copy the test texture", e);
+            }
+
+            camera.duration.set(200);
+            camera.position.set(new Position((float) x, (float) y + 2.2F, (float) z, 0F, 5F));
+            film.camera.addClip(camera);
+            client.getServer().getOverworld().setTimeOfDay(18000L);
+            client.world.setTimeOfDay(18000L);
+
+            panel.fill(film);
+            panel.showPanel(panel.cameraEditor);
+            panel.setCursor(0);
+        });
+        this.screenshot("bbs_fsp_glow_paint_night");
+        this.run("back to day", 5, (client) ->
+        {
+            client.getServer().getOverworld().setTimeOfDay(6000L);
+            client.world.setTimeOfDay(6000L);
+            client.setScreen(null);
         });
     }
 

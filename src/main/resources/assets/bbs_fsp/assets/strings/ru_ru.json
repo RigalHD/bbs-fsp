@@ -172,5 +172,9 @@
     "bbs_fsp.reference.opacity": "Непрозрачность",
     "bbs_fsp.reference.billboard": "Смотреть на камеру",
     "bbs_fsp.reference.loop": "Повторять видео",
-    "bbs_fsp.reference.video_offset": "Начало видео (с)"
+    "bbs_fsp.reference.video_offset": "Начало видео (с)",
+    "bbs_fsp.glow_paint.add_layer": "Светящийся слой",
+    "bbs_fsp.glow_paint.make_glowing": "Сделать светящимся",
+    "bbs_fsp.glow_paint.make_plain": "Сделать обычным (не светится)",
+    "bbs_fsp.glow_paint.layer_name": "Свечение %s"
 }

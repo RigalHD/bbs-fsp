@@ -172,5 +172,9 @@
     "bbs_fsp.reference.opacity": "Opacity",
     "bbs_fsp.reference.billboard": "Face the camera",
     "bbs_fsp.reference.loop": "Loop the video",
-    "bbs_fsp.reference.video_offset": "Video start (s)"
+    "bbs_fsp.reference.video_offset": "Video start (s)",
+    "bbs_fsp.glow_paint.add_layer": "Glowing layer",
+    "bbs_fsp.glow_paint.make_glowing": "Make glowing",
+    "bbs_fsp.glow_paint.make_plain": "Make plain (not glowing)",
+    "bbs_fsp.glow_paint.layer_name": "Glow %s"
 }

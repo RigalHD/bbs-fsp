@@ -1,6 +1,6 @@
 # BBS FSP
 
-Unofficial Fabric addon for [BBS FS](https://modrinth.com/mod/bbs-fs), not made by the authors of BBS (McHorse) or BBS FS (Wemppy). Store page texts, the icon and the publishing checklist are in [`publishing/`](publishing/README.md); changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
+Unofficial Fabric and NeoForge addon for [BBS FS](https://modrinth.com/mod/bbs-fs), not made by the authors of BBS (McHorse) or BBS FS (Wemppy). Store page texts, the icon and the publishing checklist are in [`publishing/`](publishing/README.md); changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 Standalone Fabric addon for BBS FS. It registers the `bbs_fsp:canvas` clip, stores frame/layer pixel data, and provides viewport painting, a grid, a brush editor, a screen-wide eyedropper and film rendering of the painted layers.
 
@@ -18,6 +18,7 @@ It also adds the `bbs_fsp:graffiti` form (Graffiti), a picture that lives in the
 | `bbs-fsp-<version>+bbs2.7-1.21.1.jar` | 1.21.1 | 21 | 2.7 |
 | `bbs-fsp-<version>+bbs2.6-1.21.11.jar` | 1.21.11 | 21 | 2.6.x |
 | `bbs-fsp-<version>+bbs2.7-1.21.11.jar` | 1.21.11 | 21 | 2.7 |
+| `bbs-fsp-<version>+bbs2.7-1.21.1-neoforge.jar` | 1.21.1 (NeoForge 21.1) | 21 | 2.7 (NeoForge port) |
 
 BBS FS reports its version as `<version>-<minecraft>` (for example `2.6-1.20.4`), which semantic versioning treats as a pre-release of `2.6`. The dependency ranges therefore end in `-` (`>=2.6- <2.7-`), otherwise Fabric Loader would reject BBS 2.6 itself and accept 2.7 instead.
 
@@ -100,6 +101,26 @@ A form in the "Extra" category of the form palette, next to the video, the mobs 
 - **Blur.** A keyframeable `blur` softens the whole picture at render time; the blur brush and "blur layer" soften the pixels themselves.
 - **Glowing paint.** Layers can glow (the sun toggle, or the glowing paint mode that sends strokes to a glowing layer). Glowing layers are drawn at full brightness over a halo (`glow`, `glow_radius`). With [IRLights](https://modrinth.com/mod/irlights) (mod id `irlite`) installed the glowing paint also becomes real light: every lit quarter of the picture registers a point light of its average colour into IRLights' light registry each frame (`light_intensity`, `light_radius`), so it falls on models and blocks under a patched shader pack. IRLights is not a dependency: its registry is looked up by name and the light is skipped when it is missing.
 
+- **Depth binding.** `Binding` puts the graffiti in front of or behind a chosen model (`depth_mode`, `depth_target`), `depth_steps` steps of 0.2 blocks further, so the picture covers only the models it should. It is drawn where it stands; only its depth changes.
+- **Paint effects.** Blur, glow, glow radius and light type set in the editor's "paint effects" apply only to strokes made after the change: such strokes go into a layer of their own (marked "fx") and the earlier layers keep their look. "Apply effects" gives the current layer the paint effects. Layers without effects of their own follow the form, as before.
+- **Light from the paint.** With IRLights, light comes from the painted pixels: the picture is cut into a grid of `light_detail`² cells and every lit cell is a light of its colour and brightness; `light_softness` spreads it, `light_targets` lights everything, only blocks or only models. Light types: normal, foggy (wide and hazy), negative (takes light away), cartoon (flat bands of colour) and blurring (wide and soft).
+
+## References
+
+Right click in the replay editor's viewport (next to spawning a model) → **Add reference** lists the pictures (`png`, `jpg`, `gif`) and videos (`mp4`, `webm`, `mov`, `mkv`, `avi`) in the `reference` folder of BBS's assets; its first row opens the folder. A reference is a replay with a `bbs_fsp:reference` form: a billboard of the file, moved and keyframed like any other replay. It can stand where it is, in front of a chosen model or behind it (in steps of 0.2 blocks), and has its opacity, billboard, loop and video offset. It is drawn only while the replays are edited: never in the camera editor, the film's playback, the render or the export.
+
+## Glowing paint for models
+
+In BBS's texture editor, "Glowing layer" in the add-layer menu (or "Make glowing" in a layer's context menu) marks a layer with `✦`. Saving `skin.png` then also writes `skin_glow.png`: what the glowing layers show, minus whatever plain layers above them cover. A model whose texture has such a companion is drawn once more with it at full brightness, so that paint glows in the dark. With no glowing layers left, the next save removes `skin_glow.png`.
+
+## Curve clip: sky and weather
+
+The curve clip gets channels next to BBS's own time of day and weather: `fsp_sun_rotation_x` (tilts the sun's path), `fsp_moon` (the moon instead of the sun), `fsp_moon_phase`, `fsp_sky_color`, `fsp_sun_color`, `fsp_moon_color`, and new weather: `fsp_storm`, `fsp_snow`, `fsp_blizzard`, `fsp_fog`, `fsp_sandstorm`. They are keyframed like BBS's own channels and travel with the film.
+
+## NeoForge
+
+`neoforge/` is a separate Gradle build (Architectury Loom) of the same sources for NeoForge 1.21.1 and the NeoForge port of BBS FS 2.7 (`../bbs-fs-builds/2.7-1.21.1-neoforge`). Fabric API calls go through small shims in `src/neoforge`. `scripts/build-all.sh` builds it last.
+
 ## Verification status
 
 Compiled and checked for all four targets, with every mixin target and injection point confirmed in the bytecode of BBS 2.6, 2.6.1 and 2.7 for both Minecraft versions. The in-game checks above pass in a running client for all four targets (32 checks each): painting, the brush editor, the eyedropper on the preview and on the panel, Alt+click picking, the three render bands (behind structures stays behind terrain, behind entities covers it, foreground on top) and playback of the film in the world.
@@ -107,5 +128,7 @@ Compiled and checked for all four targets, with every mixin target and injection
 Dedicated server: on all four targets a real server without client classes registers the canvas clip and saves and loads a painted film through BBS. On all four targets a client joined a dedicated server, painted a full-size 120×68 canvas, saved it, and after reconnecting got the film back with every frame. The server's copy on disk was checked too. The classes a server loads reference no client-only class of Minecraft, BBS or Fabric API.
 
 Graffiti: the in-game checks register the form, find it in the form palette and its renderer, render it in a film, open the pixel art editor, paint into a new pixel art keyframe through the scene, paint glowing paint into a glowing layer, switch to the flat view, change a setting and find it on the copy the film draws, add a frame with `N` right after the current one and paint it, walk the frames with `,` and `.`, add a frame in the middle and see the next one move along, copy a frame, step the cursor with the arrows and the ruler, fly the camera with `F` and `W` (with free look on in BBS's settings, and the pointer still the editor's) and close the editor; they pass on 1.20.4 (BBS 2.6 and 2.7) and 1.21.11 (BBS 2.6 and 2.7). On all four targets a dedicated server registers the graffiti form and saves and loads a film whose replay wears a graffiti with two pixel art keyframes, a glowing layer and translucent paint.
+
+0.4.0: the in-game checks for references, depth binding, paint effects, light types, glowing paint on model textures and the curve clip's sky and weather (128 checks in all) pass on 1.20.1 (BBS 2.6), 1.20.4 and 1.21.1 (BBS 2.7) on Fabric and on NeoForge 1.21.1. The screenshots they take show the glowing paint lit at night next to a dark copy, and the curve clip's snow and fog. On 1.21.11 the game test for these features is written (`FeaturesClientGameTest`) but has not run to the end: on the machine it was built on, the test world never finished loading on any commit, old ones included. A Mixin audit there (`BBS_FSP_MIXIN_AUDIT=true ./gradlew -Ptarget=1.21.11-bbs2.7 runClientGameTest`) applies every mixin of the addon without an error.
 
 Not verified yet: video export (needs ffmpeg), Iris/IRLights (the graffiti lights are written against the IRLights 1.1.8 source, never run against the real jar).

@@ -10,8 +10,11 @@
         "ModelManagerMixin",
         "UIBaseMenuMixin",
         "UICurveClipMixin",
+        "UILayerElementMixin",
+        "UILayersPanelMixin",
         "UIReplayListAccessor",
         "UIReplaysEditorMixin",
+        "UITextureEditorMixin",
         "UIFilmPreviewMixin",
         "UIOrbitCameraMixin"
     ],

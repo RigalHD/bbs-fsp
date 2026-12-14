@@ -3,6 +3,7 @@
     "package": "mchorse.bbs_fsp.mixin.world",
     "compatibilityLevel": "${mixin_java}",
     "client": [
+        "ModelGlowPaintMixin",
         "ClientWorldSkyMixin",
         "SkyRendererMixin",
         "WeatherFogMixin",
