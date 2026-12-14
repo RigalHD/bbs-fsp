@@ -1,0 +1,18 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "bbs_fsp_devtest"
+version = "1.0.0"
+displayName = "BBS FSP in-game checks"
+
+[[mixins]]
+config = "bbs_fsp_devtest.mixins.json"
+
+[[dependencies.bbs_fsp_devtest]]
+modId = "bbs_fsp"
+type = "required"
+versionRange = "*"
+ordering = "AFTER"
+side = "CLIENT"

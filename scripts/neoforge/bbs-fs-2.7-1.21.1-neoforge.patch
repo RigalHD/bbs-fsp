@@ -1,0 +1,4407 @@
+diff --git a/build.gradle b/build.gradle
+index a8ad88e8b..086aedd92 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -1,9 +1,9 @@
+ plugins {
+-	id 'fabric-loom' version '1.15-SNAPSHOT'
++	id 'dev.architectury.loom' version '1.17.495'
+ 	id 'maven-publish'
+ }
+ 
+-version = project.mod_version + "-" + minecraft_version
++version = project.mod_version + "-" + minecraft_version + "-" + project.loader_suffix
+ group = project.maven_group
+ 
+ base {
+@@ -11,11 +11,6 @@ base {
+ }
+ 
+ repositories {
+-	// Add repositories to retrieve artifacts from in here.
+-	// You should only use this when depending on other mods because
+-	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+-	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+-	// for more information about repositories.
+ 	exclusiveContent {
+ 		forRepository {
+ 			maven {
+@@ -29,27 +24,55 @@ repositories {
+ 	}
+ 
+ 	maven {
+-		name = "Gegy"
+-		url = "https://maven.gegy.dev/"
++		name = 'NeoForged'
++		url = 'https://maven.neoforged.net/releases/'
++	}
++}
++
++/* The Fabric branch keeps common and client code in two source sets. NeoForge has one merged
++ * Minecraft jar, so both folders feed the main source set here; client classes are still only
++ * loaded on the client, as before. */
++sourceSets {
++	main {
++		java {
++			srcDir 'src/client/java'
++		}
++		resources {
++			srcDir 'src/client/resources'
++		}
+ 	}
+ }
+ 
+ loom {
+-    splitEnvironmentSourceSets()
++	accessWidenerPath = file("src/main/resources/bbs.accesswidener")
+ 
+-	mods {
+-		"bbs" {
+-			sourceSet sourceSets.main
+-		}
++	neoForge {
+ 	}
+ 
+-	accessWidenerPath.set(getRootProject().file("src/main/resources/bbs.accesswidener"))
++	/* NeoForge runs on Mojang names: the mixin targets are remapped straight in the classes
++	 * (no refmap), and the jar's manifest says so, so other projects remap them back in dev. */
++	mixin {
++		useLegacyMixinAp = false
++	}
++
++	runs {
++		client {
++			client()
++			runDir 'run'
++			programArgs '--username', 'BBSDev'
++		}
++
++		server {
++			server()
++			runDir 'run_server'
++		}
++	}
+ }
+ 
+ /* Windows Java can fail to connect its selector's Unix-domain socket in the user temp
+  * directory (PipeImpl: Invalid argument: connect). Keep these short-lived sockets local
+  * to the development checkout; this also covers the integrated server started by the client. */
+-tasks.named('runClient', JavaExec) {
++tasks.matching { it.name == 'runClient' }.configureEach {
+ 	if (System.getProperty('os.name').startsWith('Windows')) {
+ 		def socketDir = layout.projectDirectory.dir('.gradle/sockets').asFile
+ 		systemProperty 'jdk.net.unixdomain.tmpdir', socketDir.absolutePath
+@@ -60,38 +83,33 @@ tasks.named('runClient', JavaExec) {
+ }
+ 
+ dependencies {
+-	// To change the versions see the gradle.properties file
+ 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+-	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+-
+-	// Fabric API. This is technically optional, but you probably want it anyway.
+-	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+-	
+-	// Uncomment the following line to enable the deprecated Fabric API modules. 
+-	// These are included in the Fabric API production distribution and allow you to update your mod to the latest modules at a later more convenient time.
++	mappings loom.layered {
++		it.mappings("net.fabricmc:yarn:${project.yarn_mappings}:v2")
++		it.mappings("dev.architectury:yarn-mappings-patch-neoforge:${project.yarn_mappings_patch}")
++	}
++	neoForge "net.neoforged:neoforge:${project.neoforge_version}"
+ 
+-	// modImplementation "net.fabricmc.fabric-api:fabric-api-deprecated:${project.fabric_version}"
+-	modImplementation "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
+-	modImplementation "maven.modrinth:iris:1.8.8+1.21.1-fabric"
++	modCompileOnly "maven.modrinth:sodium:mc1.21.1-0.6.13-neoforge"
++	modCompileOnly "maven.modrinth:iris:1.8.8+1.21.1-neoforge"
+ 
+-	modImplementation "org.anarres:jcpp:1.4.14"
+-	modImplementation "io.github.douira:glsl-transformer:2.0.0-pre13"
++	compileOnly "org.anarres:jcpp:1.4.14"
++	compileOnly "io.github.douira:glsl-transformer:2.0.0-pre13"
+ }
+ 
+ processResources {
+-	inputs.property "version", project.version
++	inputs.property "version", project.mod_version + "-" + minecraft_version
+ 
+-	filesMatching("fabric.mod.json") {
+-		expand "version": project.version
++	filesMatching("META-INF/neoforge.mods.toml") {
++		expand "version": project.mod_version + "-" + minecraft_version
+ 	}
+ }
+ 
+ tasks.withType(JavaCompile).configureEach {
+ 	it.options.release = 21
++	it.options.encoding = 'UTF-8'
+ }
+ 
+-// src/test holds manual sanity mains (no JUnit); they are compiled, not discovered as tests.
+ test {
+ 	failOnNoDiscoveredTests = false
+ }
+@@ -107,8 +125,8 @@ tasks.register('migrationTest', JavaExec) {
+ tasks.register('anchorInterpolationTest', JavaExec) {
+ 	group = 'verification'
+ 	description = 'Checks anchor keyframes and resolved transitions without starting Minecraft.'
+-	dependsOn tasks.named('testClasses'), tasks.named('clientClasses')
+-	classpath = sourceSets.test.runtimeClasspath + sourceSets.client.runtimeClasspath
++	dependsOn tasks.named('testClasses')
++	classpath = sourceSets.test.runtimeClasspath
+ 	mainClass = 'mchorse.bbs_mod.utils.keyframes.AnchorInterpolationTest'
+ 	args 'client'
+ }
+@@ -118,9 +136,6 @@ tasks.named('check') {
+ }
+ 
+ java {
+-	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+-	// if it is present.
+-	// If you remove this line, sources will not be generated.
+ 	withSourcesJar()
+ 
+ 	sourceCompatibility = JavaVersion.VERSION_21
+@@ -128,29 +143,32 @@ java {
+ }
+ 
+ jar {
+-	from("LICENSE") {
++	from("LICENSE.md") {
+ 		rename { "${it}_${project.base.archivesName.get()}"}
+ 	}
+ }
+ 
+-// configure the maven publication
++remapJar {
++	/* Tells Loom in other projects that the mixins carry Mojang names in the classes themselves,
++	 * so it remaps them to their names when this jar is their dependency. */
++	manifest {
++		attributes('Fabric-Loom-Mixin-Remap-Type': 'static')
++	}
++	atAccessWideners.add("bbs.accesswidener")
++}
++
+ publishing {
+ 	publications {
+ 		mavenJava(MavenPublication) {
+ 			/* The project's name has a space in it, and Maven coordinates can't, so the
+ 			 * artifact id is taken from the archives name instead of the default. */
+-			artifactId = project.base.archivesName.get()
++			artifactId = project.base.archivesName.get() + "-" + project.loader_suffix
+ 
+ 			from components.java
+ 		}
+ 	}
+ 
+-	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+ 	repositories {
+-		// Add repositories to publish to here.
+-		// Notice: This block does NOT have the same function as the block in the top level.
+-		// The repositories here will be used for publishing your artifact, not for
+-		// retrieving dependencies.
+ 	}
+ }
+ 
+@@ -167,8 +185,7 @@ def collectApiSignatures = {
+ 	def dirs = []
+ 
+ 	dirs.addAll(sourceSets.main.output.classesDirs.files)
+-	dirs.addAll(sourceSets.client.output.classesDirs.files)
+-
++	
+ 	/* javap rather than a bytecode library: it comes with the JDK that is already running the
+ 	 * build, and Gradle 9 took Project.exec away, so this is plain ProcessBuilder. */
+ 	def javap = new File(new File(System.getProperty("java.home"), "bin"), "javap")
+@@ -248,7 +265,7 @@ tasks.register("apiDump") {
+ 	group = "verification"
+ 	description = "Writes the signatures of the addon API into api/bbs-api.txt."
+ 
+-	dependsOn tasks.named("classes"), tasks.named("clientClasses")
++	dependsOn tasks.named("classes")
+ 
+ 	doLast {
+ 		apiSnapshotFile.parentFile.mkdirs()
+@@ -262,7 +279,7 @@ tasks.register("apiCheck") {
+ 	group = "verification"
+ 	description = "Fails when the addon API drifts from the snapshot in api/bbs-api.txt."
+ 
+-	dependsOn tasks.named("classes"), tasks.named("clientClasses")
++	dependsOn tasks.named("classes")
+ 
+ 	doLast {
+ 		def current = collectApiSignatures()
+@@ -283,32 +300,3 @@ tasks.named("build") {
+ 	dependsOn tasks.named("apiCheck")
+ }
+ 
+-// Public addon contracts spanning common data and client evaluation, without a game window.
+-sourceSets {
+-    addonApiChecks {
+-        compileClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.compileClasspath
+-        runtimeClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.runtimeClasspath
+-    }
+-}
+-tasks.register('addonApiCheckJar', Jar) {
+-    dependsOn addonApiChecksClasses
+-    from sourceSets.addonApiChecks.output
+-    archiveFileName = 'addon-api-check.jar'
+-    destinationDirectory = layout.buildDirectory
+-}
+-loom {
+-    runs {
+-        addonApiCheck {
+-            client()
+-            runDir 'build/addonApiCheck'
+-            vmArg "-Dfabric.addMods=${layout.buildDirectory.file('addon-api-check.jar').get().asFile.absolutePath}"
+-        }
+-    }
+-}
+-tasks.named('runAddonApiCheck') { dependsOn 'addonApiCheckJar' }
+-tasks.register('addonApiCheck') {
+-    group = 'verification'
+-    description = 'Checks addon data/editor/pose contracts under Fabric, exiting before a game window opens.'
+-    dependsOn 'runAddonApiCheck'
+-}
+-tasks.named('check') { dependsOn 'addonApiCheck' }
+diff --git a/gradle.properties b/gradle.properties
+index 53f2ee9f8..d0cb91fdd 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -1,17 +1,18 @@
+ # Done to increase the memory available to gradle.
+-org.gradle.jvmargs=-Xmx1G
++org.gradle.jvmargs=-Xmx3G
+ org.gradle.parallel=true
+ 
+-# Fabric Properties
+-# check these on https://fabricmc.net/develop
++# Architectury Loom builds this branch for NeoForge with Yarn names, so the sources stay the
++# same as the Fabric branch; Loom remaps them to Mojang names in the released jar.
++loom.platform=neoforge
++
+ minecraft_version=1.21.1
+ yarn_mappings=1.21.1+build.3
+-loader_version=0.16.14
++yarn_mappings_patch=1.21+build.4
++neoforge_version=21.1.268
+ 
+ # Mod Properties
+ mod_version=2.7
+ maven_group=mchorse
+ archives_base_name=bbs
+-
+-# Dependencies
+-fabric_version=0.116.12+1.21.1
++loader_suffix=neoforge
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+index bad7c2462..1a704683a 100644
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,6 +1,6 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+-distributionUrl=https\://services.gradle.org/distributions/gradle-9.2.0-bin.zip
++distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-bin.zip
+ networkTimeout=10000
+ validateDistributionUrl=true
+ zipStoreBase=GRADLE_USER_HOME
+diff --git a/gradlew b/gradlew
+old mode 100644
+new mode 100755
+diff --git a/settings.gradle b/settings.gradle
+index 71db7d88f..026112779 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -4,9 +4,17 @@ pluginManagement {
+ 			name = 'Fabric'
+ 			url = 'https://maven.fabricmc.net/'
+ 		}
++		maven {
++			name = 'Architectury'
++			url = 'https://maven.architectury.dev/'
++		}
++		maven {
++			name = 'NeoForged'
++			url = 'https://maven.neoforged.net/releases/'
++		}
+ 		mavenCentral()
+ 		gradlePluginPortal()
+ 	}
+ }
+ 
+-rootProject.name = "BBS mod"
+\ No newline at end of file
++rootProject.name = "BBS mod"
+diff --git a/src/client/java/mchorse/bbs_mod/BBSModClient.java b/src/client/java/mchorse/bbs_mod/BBSModClient.java
+index 2577efa8e..82b1595e4 100644
+--- a/src/client/java/mchorse/bbs_mod/BBSModClient.java
++++ b/src/client/java/mchorse/bbs_mod/BBSModClient.java
+@@ -102,8 +102,8 @@ import mchorse.bbs_mod.utils.ScreenshotRecorder;
+ import mchorse.bbs_mod.utils.VideoRecorder;
+ import mchorse.bbs_mod.utils.colors.Color;
+ import mchorse.bbs_mod.utils.colors.Colors;
+-import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+-import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
++import mchorse.bbs_mod.platform.ResourceManagerHelper;
++import mchorse.bbs_mod.platform.ResourceManagerHelper.SimpleSynchronousResourceReloadListener;
+ import net.minecraft.util.Identifier;
+ import net.minecraft.resource.ResourceManager;
+ import net.minecraft.resource.ResourceType;
+@@ -112,18 +112,18 @@ import mchorse.bbs_mod.utils.resources.CemSourcePack;
+ import mchorse.bbs_mod.utils.resources.MinecraftSourcePack;
+ import mchorse.bbs_mod.utils.resources.PlayerSkinSourcePack;
+ import mchorse.bbs_mod.utils.resources.PlayerSkins;
+-import net.fabricmc.api.ClientModInitializer;
+-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+-import net.fabricmc.fabric.api.client.rendering.v1.BuiltinItemRendererRegistry;
+-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+-import net.fabricmc.fabric.api.client.rendering.v1.InvalidateRenderStateCallback;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+-import net.fabricmc.fabric.impl.client.rendering.BlockEntityRendererRegistryImpl;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.ClientModInitializer;
++import mchorse.bbs_mod.platform.client.ClientLifecycleEvents;
++import mchorse.bbs_mod.platform.client.ClientTickEvents;
++import mchorse.bbs_mod.platform.client.KeyBindingHelper;
++import mchorse.bbs_mod.platform.client.ClientPlayConnectionEvents;
++import mchorse.bbs_mod.platform.client.BuiltinItemRendererRegistry;
++import mchorse.bbs_mod.platform.client.EntityRendererRegistry;
++import mchorse.bbs_mod.platform.client.HudRenderCallback;
++import mchorse.bbs_mod.platform.client.InvalidateRenderStateCallback;
++import mchorse.bbs_mod.platform.client.WorldRenderEvents;
++import mchorse.bbs_mod.platform.client.BlockEntityRendererRegistry;
++import mchorse.bbs_mod.platform.Platform;
+ import mchorse.bbs_mod.data.GameRegistries;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.network.ClientPlayNetworkHandler;
+@@ -527,7 +527,7 @@ public class BBSModClient implements ClientModInitializer
+ 
+         /* The client half of the addons, picked up before anything client side is posted. Their
+          * common half is registered by BBSMod, from the "bbs-addon" entrypoint. */
+-        FabricLoader.getInstance()
++        Platform.getInstance()
+             .getEntrypointContainers("bbs-client-addon", BBSAddonMod.class)
+             .forEach((container) ->
+             {
+@@ -985,7 +985,7 @@ public class BBSModClient implements ClientModInitializer
+         EntityRendererRegistry.register(BBSMod.ACTOR_ENTITY, ActorEntityRenderer::new);
+         EntityRendererRegistry.register(BBSMod.GUN_PROJECTILE_ENTITY, GunProjectileEntityRenderer::new);
+ 
+-        BlockEntityRendererRegistryImpl.register(BBSMod.MODEL_BLOCK_ENTITY, ModelBlockEntityRenderer::new);
++        BlockEntityRendererRegistry.register(BBSMod.MODEL_BLOCK_ENTITY, ModelBlockEntityRenderer::new);
+ 
+         BuiltinItemRendererRegistry.INSTANCE.register(BBSMod.MODEL_BLOCK_ITEM, modelBlockItemRenderer);
+         BuiltinItemRendererRegistry.INSTANCE.register(BBSMod.GUN_ITEM, gunItemRenderer);
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/editor/FilmEditorTool.java b/src/client/java/mchorse/bbs_mod/api/client/editor/FilmEditorTool.java
+index 33e3015b8..4b0be3f4b 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/editor/FilmEditorTool.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/editor/FilmEditorTool.java
+@@ -3,7 +3,7 @@ package mchorse.bbs_mod.api.client.editor;
+ import mchorse.bbs_mod.film.FilmTarget;
+ import mchorse.bbs_mod.ui.framework.UIContext;
+ import mchorse.bbs_mod.ui.framework.elements.UIElement;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ 
+ /** Per-controller tool. BBS attaches it as a child, so hidden transform editors have a UI
+  * context and get normal removal cleanup. Hooks run in registration order; the first consumed
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FilmEditEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FilmEditEvents.java
+index 38633b166..593c57f18 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FilmEditEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FilmEditEvents.java
+@@ -2,8 +2,8 @@ package mchorse.bbs_mod.api.client.events;
+ 
+ import mchorse.bbs_mod.film.Film;
+ import mchorse.bbs_mod.settings.values.base.BaseValue;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ import java.util.ArrayList;
+ import java.util.IdentityHashMap;
+ import java.util.List;
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FilmEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FilmEvents.java
+index 6d655198e..4ef420396 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FilmEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FilmEvents.java
+@@ -1,9 +1,9 @@
+ package mchorse.bbs_mod.api.client.events;
+ 
+ import mchorse.bbs_mod.film.BaseFilmController;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ /**
+  * The life of a film being played: its scene is built, it ticks, it draws, it ends.
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FilmGizmoEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FilmGizmoEvents.java
+index c26b33cb5..f4676501d 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FilmGizmoEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FilmGizmoEvents.java
+@@ -3,8 +3,8 @@ package mchorse.bbs_mod.api.client.events;
+ import mchorse.bbs_mod.film.FilmControllerContext;
+ import mchorse.bbs_mod.ui.framework.elements.utils.StencilMap;
+ import net.minecraft.client.util.math.MatrixStack;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ /** Alternative actor gizmo placement. Called for both visual capture (stencil=null) and
+  * picking; use the same placement in both. Return true when handled and balance stack pushes. */
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FormPoseEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FormPoseEvents.java
+index 2f3bba4f3..bb08a8708 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FormPoseEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FormPoseEvents.java
+@@ -11,8 +11,8 @@ import mchorse.bbs_mod.forms.forms.ModelForm;
+ import mchorse.bbs_mod.forms.forms.utils.Anchor;
+ import mchorse.bbs_mod.forms.forms.utils.FormBone;
+ import mchorse.bbs_mod.utils.pose.Transform;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ import org.joml.Matrix4f;
+ 
+ /** Client-thread pose extension points shared by drawing and attachment matrix walks.
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FormPreviewEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FormPreviewEvents.java
+index 0bd11e7cf..90a3ec2d2 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FormPreviewEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FormPreviewEvents.java
+@@ -2,8 +2,8 @@ package mchorse.bbs_mod.api.client.events;
+ 
+ import mchorse.bbs_mod.ui.forms.editors.utils.UIFormRenderer;
+ import mchorse.bbs_mod.ui.framework.UIContext;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ /** After the model and its picking pass, before returning to 2D. Runs for both plain
+  * and pickable form previews. Restore any GL state changed by an overlay. */
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/FormRenderEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/FormRenderEvents.java
+index 8f242f0a5..4cfbdbf46 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/FormRenderEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/FormRenderEvents.java
+@@ -2,8 +2,8 @@ package mchorse.bbs_mod.api.client.events;
+ 
+ import mchorse.bbs_mod.forms.forms.Form;
+ import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ /**
+  * Around the drawing of one form — every form BBS draws, anywhere it draws one.
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/StructureRenderEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/StructureRenderEvents.java
+index 888dc013a..84e6e60fa 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/StructureRenderEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/StructureRenderEvents.java
+@@ -4,8 +4,8 @@ import mchorse.bbs_mod.forms.forms.StructureForm;
+ import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
+ import mchorse.bbs_mod.forms.renderers.StructureFormRenderer;
+ import mchorse.bbs_mod.forms.structure.StructureRenderData;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ /** Draw an alternative representation after the source is loaded. First listener returning
+  * true owns the draw. Called for picking too; render parts do not recursively fire this event. */
+diff --git a/src/client/java/mchorse/bbs_mod/api/client/events/TimelineEvents.java b/src/client/java/mchorse/bbs_mod/api/client/events/TimelineEvents.java
+index 8f32474bb..40d899f15 100644
+--- a/src/client/java/mchorse/bbs_mod/api/client/events/TimelineEvents.java
++++ b/src/client/java/mchorse/bbs_mod/api/client/events/TimelineEvents.java
+@@ -3,8 +3,8 @@ package mchorse.bbs_mod.api.client.events;
+ import mchorse.bbs_mod.film.Film;
+ import mchorse.bbs_mod.ui.framework.UIContext;
+ import mchorse.bbs_mod.ui.utils.Area;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ import java.util.function.DoubleToIntFunction;
+ 
+ /** Overlay shared by clip and actor-keyframe timelines. The coordinate mapper accepts
+diff --git a/src/client/java/mchorse/bbs_mod/client/BBSRendering.java b/src/client/java/mchorse/bbs_mod/client/BBSRendering.java
+index 357cfd783..fdd437720 100644
+--- a/src/client/java/mchorse/bbs_mod/client/BBSRendering.java
++++ b/src/client/java/mchorse/bbs_mod/client/BBSRendering.java
+@@ -37,9 +37,9 @@ import mchorse.bbs_mod.utils.colors.Colors;
+ import mchorse.bbs_mod.utils.iris.IrisUtils;
+ import mchorse.bbs_mod.utils.iris.ShaderCurves;
+ import mchorse.bbs_mod.utils.sodium.SodiumUtils;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+-import net.fabricmc.fabric.impl.client.rendering.WorldRenderContextImpl;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContextImpl;
++import mchorse.bbs_mod.platform.Platform;
+ import net.irisshaders.iris.uniforms.custom.cached.CachedUniform;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.gl.Framebuffer;
+@@ -232,9 +232,9 @@ public class BBSRendering
+ 
+     public static void setup()
+     {
+-        iris = FabricLoader.getInstance().isModLoaded("iris");
+-        sodium = FabricLoader.getInstance().isModLoaded("sodium");
+-        optifine = FabricLoader.getInstance().isModLoaded("optifabric");
++        iris = Platform.getInstance().isModLoaded("iris");
++        sodium = Platform.getInstance().isModLoaded("sodium");
++        optifine = Platform.getInstance().isModLoaded("optifabric");
+ 
+         ModelBlockEntityUpdateCallback.EVENT.register((entity) ->
+         {
+diff --git a/src/client/java/mchorse/bbs_mod/client/renderer/item/GunItemRenderer.java b/src/client/java/mchorse/bbs_mod/client/renderer/item/GunItemRenderer.java
+index a66176eb5..2923bdd1f 100644
+--- a/src/client/java/mchorse/bbs_mod/client/renderer/item/GunItemRenderer.java
++++ b/src/client/java/mchorse/bbs_mod/client/renderer/item/GunItemRenderer.java
+@@ -14,7 +14,7 @@ import mchorse.bbs_mod.ui.framework.UIScreen;
+ import mchorse.bbs_mod.ui.model_blocks.UIModelBlockEditorMenu;
+ import mchorse.bbs_mod.utils.MatrixStackUtils;
+ import mchorse.bbs_mod.utils.pose.Transform;
+-import net.fabricmc.fabric.api.client.rendering.v1.BuiltinItemRendererRegistry;
++import mchorse.bbs_mod.platform.client.BuiltinItemRendererRegistry;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.render.VertexConsumerProvider;
+ import net.minecraft.client.render.model.json.ModelTransformationMode;
+diff --git a/src/client/java/mchorse/bbs_mod/client/renderer/item/ModelBlockItemRenderer.java b/src/client/java/mchorse/bbs_mod/client/renderer/item/ModelBlockItemRenderer.java
+index 1f147f6ab..398927e60 100644
+--- a/src/client/java/mchorse/bbs_mod/client/renderer/item/ModelBlockItemRenderer.java
++++ b/src/client/java/mchorse/bbs_mod/client/renderer/item/ModelBlockItemRenderer.java
+@@ -12,7 +12,7 @@ import mchorse.bbs_mod.forms.renderers.FormRenderType;
+ import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
+ import mchorse.bbs_mod.utils.MatrixStackUtils;
+ import mchorse.bbs_mod.utils.pose.Transform;
+-import net.fabricmc.fabric.api.client.rendering.v1.BuiltinItemRendererRegistry;
++import mchorse.bbs_mod.platform.client.BuiltinItemRendererRegistry;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.render.VertexConsumerProvider;
+ import net.minecraft.client.render.model.json.ModelTransformationMode;
+diff --git a/src/client/java/mchorse/bbs_mod/film/BaseFilmController.java b/src/client/java/mchorse/bbs_mod/film/BaseFilmController.java
+index 999096214..3e4f6afbf 100644
+--- a/src/client/java/mchorse/bbs_mod/film/BaseFilmController.java
++++ b/src/client/java/mchorse/bbs_mod/film/BaseFilmController.java
+@@ -35,7 +35,7 @@ import mchorse.bbs_mod.morphing.Morph;
+ import mchorse.bbs_mod.utils.Pair;
+ import mchorse.bbs_mod.utils.profiler.BBSProfiler;
+ import mchorse.bbs_mod.api.client.events.FilmEvents;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.network.ClientPlayerEntity;
+ import net.minecraft.client.render.Frustum;
+diff --git a/src/client/java/mchorse/bbs_mod/film/FilmControllerContext.java b/src/client/java/mchorse/bbs_mod/film/FilmControllerContext.java
+index a0b5c9672..92e6ef35d 100644
+--- a/src/client/java/mchorse/bbs_mod/film/FilmControllerContext.java
++++ b/src/client/java/mchorse/bbs_mod/film/FilmControllerContext.java
+@@ -6,7 +6,7 @@ import mchorse.bbs_mod.ui.framework.elements.input.drag.TransformSpace;
+ import mchorse.bbs_mod.ui.framework.elements.utils.StencilMap;
+ import mchorse.bbs_mod.utils.colors.Colors;
+ import org.joml.Matrix4f;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.render.Camera;
+ import net.minecraft.client.render.VertexConsumerProvider;
+ import net.minecraft.client.util.math.MatrixStack;
+diff --git a/src/client/java/mchorse/bbs_mod/film/Films.java b/src/client/java/mchorse/bbs_mod/film/Films.java
+index 1b4d228e4..871b0a957 100644
+--- a/src/client/java/mchorse/bbs_mod/film/Films.java
++++ b/src/client/java/mchorse/bbs_mod/film/Films.java
+@@ -24,7 +24,7 @@ import mchorse.bbs_mod.utils.PlayerUtils;
+ import mchorse.bbs_mod.utils.clips.Clip;
+ import mchorse.bbs_mod.utils.colors.Colors;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import org.joml.Vector3d;
+ 
+diff --git a/src/client/java/mchorse/bbs_mod/film/FirstPersonFilmController.java b/src/client/java/mchorse/bbs_mod/film/FirstPersonFilmController.java
+index 55f9b689f..3927ff56d 100644
+--- a/src/client/java/mchorse/bbs_mod/film/FirstPersonFilmController.java
++++ b/src/client/java/mchorse/bbs_mod/film/FirstPersonFilmController.java
+@@ -2,7 +2,7 @@ package mchorse.bbs_mod.film;
+ 
+ import mchorse.bbs_mod.film.replays.Replay;
+ import mchorse.bbs_mod.forms.entities.IEntity;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ 
+ public class FirstPersonFilmController extends WorldFilmController
+ {
+diff --git a/src/client/java/mchorse/bbs_mod/film/Recorder.java b/src/client/java/mchorse/bbs_mod/film/Recorder.java
+index 0ac219637..0781c13cd 100644
+--- a/src/client/java/mchorse/bbs_mod/film/Recorder.java
++++ b/src/client/java/mchorse/bbs_mod/film/Recorder.java
+@@ -18,7 +18,7 @@ import mchorse.bbs_mod.utils.MathUtils;
+ import mchorse.bbs_mod.utils.PlayerUtils;
+ import mchorse.bbs_mod.utils.joml.Matrices;
+ import mchorse.bbs_mod.utils.joml.Vectors;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.network.ClientPlayerEntity;
+ import net.minecraft.client.render.BufferBuilder;
+diff --git a/src/client/java/mchorse/bbs_mod/film/WorldFilmController.java b/src/client/java/mchorse/bbs_mod/film/WorldFilmController.java
+index ebaf85da1..4b9a14b8d 100644
+--- a/src/client/java/mchorse/bbs_mod/film/WorldFilmController.java
++++ b/src/client/java/mchorse/bbs_mod/film/WorldFilmController.java
+@@ -5,7 +5,7 @@ import mchorse.bbs_mod.camera.clips.CameraClipContext;
+ import mchorse.bbs_mod.camera.clips.misc.AudioClientClip;
+ import mchorse.bbs_mod.camera.data.Position;
+ import mchorse.bbs_mod.utils.clips.Clip;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ 
+ import java.util.List;
+ import java.util.Map;
+diff --git a/src/client/java/mchorse/bbs_mod/forms/structure/BakedStructure.java b/src/client/java/mchorse/bbs_mod/forms/structure/BakedStructure.java
+index ef7b60b64..d60f88d23 100644
+--- a/src/client/java/mchorse/bbs_mod/forms/structure/BakedStructure.java
++++ b/src/client/java/mchorse/bbs_mod/forms/structure/BakedStructure.java
+@@ -3,8 +3,8 @@ package mchorse.bbs_mod.forms.structure;
+ import mchorse.bbs_mod.client.BBSRendering;
+ import mchorse.bbs_mod.forms.CustomVertexConsumerProvider;
+ import mchorse.bbs_mod.utils.MathUtils;
+-import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderHandler;
+-import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderHandlerRegistry;
++import mchorse.bbs_mod.platform.client.FluidRenderHandler;
++import mchorse.bbs_mod.platform.client.FluidRenderHandlerRegistry;
+ import net.minecraft.block.BlockRenderType;
+ import net.minecraft.block.BlockState;
+ import net.minecraft.client.MinecraftClient;
+diff --git a/src/client/java/mchorse/bbs_mod/forms/structure/StructureWand.java b/src/client/java/mchorse/bbs_mod/forms/structure/StructureWand.java
+index a5bdfa851..6e8a2cb03 100644
+--- a/src/client/java/mchorse/bbs_mod/forms/structure/StructureWand.java
++++ b/src/client/java/mchorse/bbs_mod/forms/structure/StructureWand.java
+@@ -17,10 +17,10 @@ import mchorse.bbs_mod.ui.utils.icons.Icons;
+ import mchorse.bbs_mod.ui.utils.renderers.InputRenderer;
+ import mchorse.bbs_mod.utils.colors.Color;
+ import mchorse.bbs_mod.utils.colors.Colors;
+-import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+-import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
++import mchorse.bbs_mod.platform.client.ItemTooltipCallback;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
++import mchorse.bbs_mod.platform.AttackBlockCallback;
++import mchorse.bbs_mod.platform.UseBlockCallback;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.render.BufferBuilder;
+ import net.minecraft.client.render.BufferRenderer;
+diff --git a/src/client/java/mchorse/bbs_mod/forms/structure/StructureWorld.java b/src/client/java/mchorse/bbs_mod/forms/structure/StructureWorld.java
+index 9624f64af..1ff097b78 100644
+--- a/src/client/java/mchorse/bbs_mod/forms/structure/StructureWorld.java
++++ b/src/client/java/mchorse/bbs_mod/forms/structure/StructureWorld.java
+@@ -274,4 +274,26 @@ public class StructureWorld extends World
+     {
+         return "StructureWorld";
+     }
++
++    /* NeoForge's day time speed: a structure preview has no clock of its own. */
++
++    @Override
++    public void setDayTimeFraction(float dayTimeFraction)
++    {}
++
++    @Override
++    public float getDayTimeFraction()
++    {
++        return 0F;
++    }
++
++    @Override
++    public float getDayTimePerTick()
++    {
++        return -1F;
++    }
++
++    @Override
++    public void setDayTimePerTick(float dayTimePerTick)
++    {}
+ }
+diff --git a/src/client/java/mchorse/bbs_mod/mixin/client/KeyboardInputMixin.java b/src/client/java/mchorse/bbs_mod/mixin/client/KeyboardInputMixin.java
+index c495931f5..d6ab2b4e8 100644
+--- a/src/client/java/mchorse/bbs_mod/mixin/client/KeyboardInputMixin.java
++++ b/src/client/java/mchorse/bbs_mod/mixin/client/KeyboardInputMixin.java
+@@ -5,7 +5,7 @@ import mchorse.bbs_mod.ui.dashboard.UIDashboard;
+ import mchorse.bbs_mod.ui.film.UIFilmPanel;
+ import mchorse.bbs_mod.ui.framework.UIBaseMenu;
+ import mchorse.bbs_mod.ui.framework.UIScreen;
+-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
++import mchorse.bbs_mod.platform.client.KeyBindingHelper;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.input.KeyboardInput;
+ import net.minecraft.client.option.GameOptions;
+diff --git a/src/client/java/mchorse/bbs_mod/mixin/client/platform/ClientWorldEventsMixin.java b/src/client/java/mchorse/bbs_mod/mixin/client/platform/ClientWorldEventsMixin.java
+new file mode 100644
+index 000000000..9d996c440
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/mixin/client/platform/ClientWorldEventsMixin.java
+@@ -0,0 +1,24 @@
++package mchorse.bbs_mod.mixin.client.platform;
++
++import mchorse.bbs_mod.platform.client.ClientTickEvents;
++import net.minecraft.client.world.ClientWorld;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++@Mixin(ClientWorld.class)
++public class ClientWorldEventsMixin
++{
++    @Inject(method = "tickEntities", at = @At("HEAD"))
++    private void bbs$onStartWorldTick(CallbackInfo info)
++    {
++        ClientTickEvents.START_WORLD_TICK.invoker().onStartTick((ClientWorld) (Object) this);
++    }
++
++    @Inject(method = "tickEntities", at = @At("TAIL"))
++    private void bbs$onEndWorldTick(CallbackInfo info)
++    {
++        ClientTickEvents.END_WORLD_TICK.invoker().onEndTick((ClientWorld) (Object) this);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/mixin/client/platform/MinecraftClientEventsMixin.java b/src/client/java/mchorse/bbs_mod/mixin/client/platform/MinecraftClientEventsMixin.java
+new file mode 100644
+index 000000000..37a3f648c
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/mixin/client/platform/MinecraftClientEventsMixin.java
+@@ -0,0 +1,41 @@
++package mchorse.bbs_mod.mixin.client.platform;
++
++import mchorse.bbs_mod.platform.client.ClientLifecycleEvents;
++import mchorse.bbs_mod.platform.client.ClientTickEvents;
++import net.minecraft.client.MinecraftClient;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/**
++ * Client ticks and lifecycle, at the same places Fabric API fires them.
++ */
++@Mixin(MinecraftClient.class)
++public class MinecraftClientEventsMixin
++{
++    @Inject(method = "tick", at = @At("HEAD"))
++    private void bbs$onStartTick(CallbackInfo info)
++    {
++        ClientTickEvents.START_CLIENT_TICK.invoker().onStartTick((MinecraftClient) (Object) this);
++    }
++
++    @Inject(method = "tick", at = @At("RETURN"))
++    private void bbs$onEndTick(CallbackInfo info)
++    {
++        ClientTickEvents.END_CLIENT_TICK.invoker().onEndTick((MinecraftClient) (Object) this);
++    }
++
++    @Inject(method = "stop", at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;info(Ljava/lang/String;)V", shift = At.Shift.AFTER, remap = false))
++    private void bbs$onStopping(CallbackInfo info)
++    {
++        ClientLifecycleEvents.CLIENT_STOPPING.invoker().onClientStopping((MinecraftClient) (Object) this);
++    }
++
++    /* After the thread field is set, so the client's thread checks already work */
++    @Inject(method = "run", at = @At(value = "FIELD", target = "Lnet/minecraft/client/MinecraftClient;thread:Ljava/lang/Thread;", shift = At.Shift.AFTER, ordinal = 0))
++    private void bbs$onStarted(CallbackInfo info)
++    {
++        ClientLifecycleEvents.CLIENT_STARTED.invoker().onClientStarted((MinecraftClient) (Object) this);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/mixin/client/platform/WorldRendererEventsMixin.java b/src/client/java/mchorse/bbs_mod/mixin/client/platform/WorldRendererEventsMixin.java
+new file mode 100644
+index 000000000..b0e57f6c1
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/mixin/client/platform/WorldRendererEventsMixin.java
+@@ -0,0 +1,109 @@
++package mchorse.bbs_mod.mixin.client.platform;
++
++import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
++import mchorse.bbs_mod.platform.client.InvalidateRenderStateCallback;
++import mchorse.bbs_mod.platform.client.WorldRenderContextImpl;
++import mchorse.bbs_mod.platform.client.WorldRenderEvents;
++import net.minecraft.client.gl.PostEffectProcessor;
++import net.minecraft.client.render.BufferBuilderStorage;
++import net.minecraft.client.render.Camera;
++import net.minecraft.client.render.Frustum;
++import net.minecraft.client.render.GameRenderer;
++import net.minecraft.client.render.LightmapTextureManager;
++import net.minecraft.client.render.RenderTickCounter;
++import net.minecraft.client.render.WorldRenderer;
++import net.minecraft.client.util.math.MatrixStack;
++import net.minecraft.client.world.ClientWorld;
++import org.joml.Matrix4f;
++import org.spongepowered.asm.mixin.Final;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Shadow;
++import org.spongepowered.asm.mixin.Unique;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/**
++ * The world render events, posted from the places in {@code WorldRenderer.render} where Fabric API
++ * posts them, so the passes BBS draws in land exactly where they do on Fabric.
++ */
++@Mixin(WorldRenderer.class)
++public abstract class WorldRendererEventsMixin
++{
++    @Final
++    @Shadow
++    private BufferBuilderStorage bufferBuilders;
++
++    @Shadow
++    private ClientWorld world;
++
++    @Shadow
++    private PostEffectProcessor transparencyPostProcessor;
++
++    @Unique
++    private final WorldRenderContextImpl bbs$context = new WorldRenderContextImpl();
++
++    @Inject(method = "render", at = @At("HEAD"))
++    private void bbs$beforeRender(RenderTickCounter tickCounter, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightmapTextureManager lightmapTextureManager, Matrix4f positionMatrix, Matrix4f projectionMatrix, CallbackInfo info)
++    {
++        this.bbs$context.prepare((WorldRenderer) (Object) this, tickCounter, renderBlockOutline, camera, gameRenderer, lightmapTextureManager, projectionMatrix, positionMatrix, this.bufferBuilders.getEntityVertexConsumers(), this.world.getProfiler(), this.transparencyPostProcessor != null, this.world);
++        WorldRenderEvents.START.invoker().onStart(this.bbs$context);
++    }
++
++    @Inject(method = "setupTerrain", at = @At("RETURN"))
++    private void bbs$afterTerrainSetup(Camera camera, Frustum frustum, boolean hasForcedFrustum, boolean spectator, CallbackInfo info)
++    {
++        this.bbs$context.setFrustum(frustum);
++        WorldRenderEvents.AFTER_SETUP.invoker().afterSetup(this.bbs$context);
++    }
++
++    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/WorldRenderer;renderLayer(Lnet/minecraft/client/render/RenderLayer;DDDLorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V", ordinal = 2, shift = At.Shift.AFTER))
++    private void bbs$afterTerrainSolid(CallbackInfo info)
++    {
++        WorldRenderEvents.BEFORE_ENTITIES.invoker().beforeEntities(this.bbs$context);
++    }
++
++    @ModifyExpressionValue(method = "render", at = @At(value = "NEW", target = "net/minecraft/client/util/math/MatrixStack"))
++    private MatrixStack bbs$setMatrixStack(MatrixStack matrixStack)
++    {
++        this.bbs$context.setMatrixStack(matrixStack);
++
++        return matrixStack;
++    }
++
++    @Inject(method = "render", at = @At(value = "CONSTANT", args = "stringValue=blockentities", ordinal = 0))
++    private void bbs$afterEntities(CallbackInfo info)
++    {
++        WorldRenderEvents.AFTER_ENTITIES.invoker().afterEntities(this.bbs$context);
++    }
++
++    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/debug/DebugRenderer;render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider$Immediate;DDD)V", ordinal = 0))
++    private void bbs$beforeDebugRender(CallbackInfo info)
++    {
++        WorldRenderEvents.BEFORE_DEBUG_RENDER.invoker().beforeDebugRender(this.bbs$context);
++    }
++
++    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/option/GameOptions;getCloudRenderModeValue()Lnet/minecraft/client/option/CloudRenderMode;"))
++    private void bbs$beforeClouds(CallbackInfo info)
++    {
++        WorldRenderEvents.AFTER_TRANSLUCENT.invoker().afterTranslucent(this.bbs$context);
++    }
++
++    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/WorldRenderer;renderChunkDebugInfo(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;Lnet/minecraft/client/render/Camera;)V"))
++    private void bbs$onChunkDebugRender(CallbackInfo info)
++    {
++        WorldRenderEvents.LAST.invoker().onLast(this.bbs$context);
++    }
++
++    @Inject(method = "render", at = @At("RETURN"))
++    private void bbs$afterRender(CallbackInfo info)
++    {
++        WorldRenderEvents.END.invoker().onEnd(this.bbs$context);
++    }
++
++    @Inject(method = "reload()V", at = @At("HEAD"))
++    private void bbs$onReload(CallbackInfo info)
++    {
++        InvalidateRenderStateCallback.EVENT.invoker().onInvalidate();
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/neoforge/BBSNeoForgeClient.java b/src/client/java/mchorse/bbs_mod/neoforge/BBSNeoForgeClient.java
+new file mode 100644
+index 000000000..b5777dd79
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/neoforge/BBSNeoForgeClient.java
+@@ -0,0 +1,38 @@
++package mchorse.bbs_mod.neoforge;
++
++import mchorse.bbs_mod.BBSModClient;
++import mchorse.bbs_mod.platform.client.NeoForgeClientBridge;
++import net.neoforged.bus.api.EventPriority;
++import net.neoforged.bus.api.IEventBus;
++import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
++
++public final class BBSNeoForgeClient
++{
++    private static boolean initialized;
++
++    private BBSNeoForgeClient()
++    {}
++
++    public static void register(IEventBus modBus)
++    {
++        /* The client half needs the blocks, items and entities to exist (it registers their
++         * renderers), and has to register its key bindings and renderers before NeoForge asks for
++         * them. The client extensions event is the first thing NeoForge posts after the registries
++         * are filled, and the key bindings and renderers come right after it. */
++        modBus.addListener(EventPriority.HIGHEST, (RegisterClientExtensionsEvent event) -> initialize());
++
++        NeoForgeClientBridge.register(modBus);
++    }
++
++    private static synchronized void initialize()
++    {
++        if (initialized)
++        {
++            return;
++        }
++
++        initialized = true;
++
++        new BBSModClient().onInitializeClient();
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/network/ClientNetwork.java b/src/client/java/mchorse/bbs_mod/network/ClientNetwork.java
+index b2e07112e..ade33ce9f 100644
+--- a/src/client/java/mchorse/bbs_mod/network/ClientNetwork.java
++++ b/src/client/java/mchorse/bbs_mod/network/ClientNetwork.java
+@@ -29,8 +29,8 @@ import mchorse.bbs_mod.ui.model_blocks.UIModelBlockPanel;
+ import mchorse.bbs_mod.ui.morphing.UIMorphingPanel;
+ import mchorse.bbs_mod.utils.DataPath;
+ import mchorse.bbs_mod.utils.repos.RepositoryOperation;
+-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
++import mchorse.bbs_mod.platform.client.ClientPlayNetworking;
++import mchorse.bbs_mod.platform.PacketByteBufs;
+ import net.minecraft.block.entity.BlockEntity;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.entity.Entity;
+diff --git a/src/client/java/mchorse/bbs_mod/network/ClientPacketCrusher.java b/src/client/java/mchorse/bbs_mod/network/ClientPacketCrusher.java
+index fe65a0980..6c45d4b4b 100644
+--- a/src/client/java/mchorse/bbs_mod/network/ClientPacketCrusher.java
++++ b/src/client/java/mchorse/bbs_mod/network/ClientPacketCrusher.java
+@@ -1,6 +1,6 @@
+ package mchorse.bbs_mod.network;
+ 
+-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
++import mchorse.bbs_mod.platform.client.ClientPlayNetworking;
+ import net.minecraft.entity.player.PlayerEntity;
+ import net.minecraft.network.PacketByteBuf;
+ import net.minecraft.util.Identifier;
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/BlockEntityRendererRegistry.java b/src/client/java/mchorse/bbs_mod/platform/client/BlockEntityRendererRegistry.java
+new file mode 100644
+index 000000000..153a304fb
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/BlockEntityRendererRegistry.java
+@@ -0,0 +1,30 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.block.entity.BlockEntity;
++import net.minecraft.block.entity.BlockEntityType;
++import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++public final class BlockEntityRendererRegistry
++{
++    private static final List<Entry<?>> ENTRIES = new ArrayList<>();
++
++    private BlockEntityRendererRegistry()
++    {}
++
++    public static synchronized <E extends BlockEntity> void register(BlockEntityType<? extends E> type, BlockEntityRendererFactory<E> factory)
++    {
++        ENTRIES.add(new Entry<>(type, factory));
++    }
++
++    public static synchronized List<Entry<?>> getEntries()
++    {
++        return Collections.unmodifiableList(new ArrayList<>(ENTRIES));
++    }
++
++    public record Entry<E extends BlockEntity>(BlockEntityType<? extends E> type, BlockEntityRendererFactory<E> factory)
++    {}
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/BuiltinItemRendererRegistry.java b/src/client/java/mchorse/bbs_mod/platform/client/BuiltinItemRendererRegistry.java
+new file mode 100644
+index 000000000..d9a8755a5
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/BuiltinItemRendererRegistry.java
+@@ -0,0 +1,53 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.render.VertexConsumerProvider;
++import net.minecraft.client.render.model.json.ModelTransformationMode;
++import net.minecraft.client.util.math.MatrixStack;
++import net.minecraft.item.Item;
++import net.minecraft.item.ItemConvertible;
++import net.minecraft.item.ItemStack;
++
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * Items drawn by code rather than by a baked model. Their model must have
++ * {@code builtin/entity} as its parent, as on Fabric; NeoForge then asks the item's client
++ * extension, which the client bridge registers for every item here.
++ */
++public final class BuiltinItemRendererRegistry
++{
++    public static final BuiltinItemRendererRegistry INSTANCE = new BuiltinItemRendererRegistry();
++
++    private final Map<Item, DynamicItemRenderer> renderers = new LinkedHashMap<>();
++
++    private BuiltinItemRendererRegistry()
++    {}
++
++    public synchronized void register(ItemConvertible item, DynamicItemRenderer renderer)
++    {
++        Item key = item.asItem();
++
++        if (this.renderers.putIfAbsent(key, renderer) != null)
++        {
++            throw new IllegalArgumentException("Item " + key + " already has a builtin renderer");
++        }
++    }
++
++    public synchronized DynamicItemRenderer get(ItemConvertible item)
++    {
++        return this.renderers.get(item.asItem());
++    }
++
++    public synchronized Map<Item, DynamicItemRenderer> getRenderers()
++    {
++        return Collections.unmodifiableMap(new LinkedHashMap<>(this.renderers));
++    }
++
++    @FunctionalInterface
++    public interface DynamicItemRenderer
++    {
++        void render(ItemStack stack, ModelTransformationMode mode, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, int overlay);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/ClientLifecycleEvents.java b/src/client/java/mchorse/bbs_mod/platform/client/ClientLifecycleEvents.java
+new file mode 100644
+index 000000000..9fa7e8e47
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/ClientLifecycleEvents.java
+@@ -0,0 +1,39 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++import net.minecraft.client.MinecraftClient;
++
++public final class ClientLifecycleEvents
++{
++    public static final Event<ClientStarted> CLIENT_STARTED = EventFactory.createArrayBacked(ClientStarted.class, (callbacks) -> (client) ->
++    {
++        for (ClientStarted callback : callbacks)
++        {
++            callback.onClientStarted(client);
++        }
++    });
++
++    public static final Event<ClientStopping> CLIENT_STOPPING = EventFactory.createArrayBacked(ClientStopping.class, (callbacks) -> (client) ->
++    {
++        for (ClientStopping callback : callbacks)
++        {
++            callback.onClientStopping(client);
++        }
++    });
++
++    private ClientLifecycleEvents()
++    {}
++
++    @FunctionalInterface
++    public interface ClientStarted
++    {
++        void onClientStarted(MinecraftClient client);
++    }
++
++    @FunctionalInterface
++    public interface ClientStopping
++    {
++        void onClientStopping(MinecraftClient client);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayConnectionEvents.java b/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayConnectionEvents.java
+new file mode 100644
+index 000000000..8ff236c76
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayConnectionEvents.java
+@@ -0,0 +1,41 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++import mchorse.bbs_mod.platform.PacketSender;
++import net.minecraft.client.MinecraftClient;
++import net.minecraft.client.network.ClientPlayNetworkHandler;
++
++public final class ClientPlayConnectionEvents
++{
++    public static final Event<Join> JOIN = EventFactory.createArrayBacked(Join.class, (callbacks) -> (handler, sender, client) ->
++    {
++        for (Join callback : callbacks)
++        {
++            callback.onPlayReady(handler, sender, client);
++        }
++    });
++
++    public static final Event<Disconnect> DISCONNECT = EventFactory.createArrayBacked(Disconnect.class, (callbacks) -> (handler, client) ->
++    {
++        for (Disconnect callback : callbacks)
++        {
++            callback.onPlayDisconnect(handler, client);
++        }
++    });
++
++    private ClientPlayConnectionEvents()
++    {}
++
++    @FunctionalInterface
++    public interface Join
++    {
++        void onPlayReady(ClientPlayNetworkHandler handler, PacketSender sender, MinecraftClient client);
++    }
++
++    @FunctionalInterface
++    public interface Disconnect
++    {
++        void onPlayDisconnect(ClientPlayNetworkHandler handler, MinecraftClient client);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayNetworking.java b/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayNetworking.java
+new file mode 100644
+index 000000000..653c23ea4
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/ClientPlayNetworking.java
+@@ -0,0 +1,70 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.PacketSender;
++import net.minecraft.client.MinecraftClient;
++import net.minecraft.client.network.ClientPlayNetworkHandler;
++import net.minecraft.client.network.ClientPlayerEntity;
++import net.minecraft.network.packet.CustomPayload;
++import net.minecraft.network.packet.c2s.common.CustomPayloadC2SPacket;
++
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++
++public final class ClientPlayNetworking
++{
++    private static final Map<CustomPayload.Id<?>, PlayPayloadHandler<?>> HANDLERS = new ConcurrentHashMap<>();
++
++    private ClientPlayNetworking()
++    {}
++
++    public static <T extends CustomPayload> boolean registerGlobalReceiver(CustomPayload.Id<T> type, PlayPayloadHandler<T> handler)
++    {
++        return HANDLERS.putIfAbsent(type, handler) == null;
++    }
++
++    @SuppressWarnings("unchecked")
++    public static <T extends CustomPayload> PlayPayloadHandler<T> getReceiver(CustomPayload.Id<T> type)
++    {
++        return (PlayPayloadHandler<T>) HANDLERS.get(type);
++    }
++
++    public static boolean canSend(CustomPayload.Id<?> type)
++    {
++        ClientPlayNetworkHandler handler = MinecraftClient.getInstance().getNetworkHandler();
++
++        return handler != null && handler.hasChannel(type);
++    }
++
++    /**
++     * Sends a payload to the server, unless the server doesn't know it (a server without BBS).
++     */
++    public static void send(CustomPayload payload)
++    {
++        ClientPlayNetworkHandler handler = MinecraftClient.getInstance().getNetworkHandler();
++
++        if (handler != null && handler.hasChannel(payload.getId()))
++        {
++            handler.send(new CustomPayloadC2SPacket(payload));
++        }
++    }
++
++    public static PacketSender getSender()
++    {
++        return ClientPlayNetworking::send;
++    }
++
++    @FunctionalInterface
++    public interface PlayPayloadHandler<T extends CustomPayload>
++    {
++        void receive(T payload, Context context);
++    }
++
++    public interface Context
++    {
++        MinecraftClient client();
++
++        ClientPlayerEntity player();
++
++        PacketSender responseSender();
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/ClientTickEvents.java b/src/client/java/mchorse/bbs_mod/platform/client/ClientTickEvents.java
+new file mode 100644
+index 000000000..144e3f8a9
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/ClientTickEvents.java
+@@ -0,0 +1,71 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++import net.minecraft.client.MinecraftClient;
++import net.minecraft.client.world.ClientWorld;
++
++/**
++ * Fired from the same places as Fabric API's, by {@code MinecraftClientEventsMixin} and {@code ClientWorldEventsMixin}.
++ */
++public final class ClientTickEvents
++{
++    public static final Event<StartTick> START_CLIENT_TICK = EventFactory.createArrayBacked(StartTick.class, (callbacks) -> (client) ->
++    {
++        for (StartTick callback : callbacks)
++        {
++            callback.onStartTick(client);
++        }
++    });
++
++    public static final Event<EndTick> END_CLIENT_TICK = EventFactory.createArrayBacked(EndTick.class, (callbacks) -> (client) ->
++    {
++        for (EndTick callback : callbacks)
++        {
++            callback.onEndTick(client);
++        }
++    });
++
++    public static final Event<StartWorldTick> START_WORLD_TICK = EventFactory.createArrayBacked(StartWorldTick.class, (callbacks) -> (world) ->
++    {
++        for (StartWorldTick callback : callbacks)
++        {
++            callback.onStartTick(world);
++        }
++    });
++
++    public static final Event<EndWorldTick> END_WORLD_TICK = EventFactory.createArrayBacked(EndWorldTick.class, (callbacks) -> (world) ->
++    {
++        for (EndWorldTick callback : callbacks)
++        {
++            callback.onEndTick(world);
++        }
++    });
++
++    private ClientTickEvents()
++    {}
++
++    @FunctionalInterface
++    public interface StartTick
++    {
++        void onStartTick(MinecraftClient client);
++    }
++
++    @FunctionalInterface
++    public interface EndTick
++    {
++        void onEndTick(MinecraftClient client);
++    }
++
++    @FunctionalInterface
++    public interface StartWorldTick
++    {
++        void onStartTick(ClientWorld world);
++    }
++
++    @FunctionalInterface
++    public interface EndWorldTick
++    {
++        void onEndTick(ClientWorld world);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/EntityRendererRegistry.java b/src/client/java/mchorse/bbs_mod/platform/client/EntityRendererRegistry.java
+new file mode 100644
+index 000000000..cfde2de8d
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/EntityRendererRegistry.java
+@@ -0,0 +1,30 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.render.entity.EntityRendererFactory;
++import net.minecraft.entity.Entity;
++import net.minecraft.entity.EntityType;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++public final class EntityRendererRegistry
++{
++    private static final List<Entry<?>> ENTRIES = new ArrayList<>();
++
++    private EntityRendererRegistry()
++    {}
++
++    public static synchronized <E extends Entity> void register(EntityType<? extends E> entityType, EntityRendererFactory<E> factory)
++    {
++        ENTRIES.add(new Entry<>(entityType, factory));
++    }
++
++    public static synchronized List<Entry<?>> getEntries()
++    {
++        return Collections.unmodifiableList(new ArrayList<>(ENTRIES));
++    }
++
++    public record Entry<E extends Entity>(EntityType<? extends E> type, EntityRendererFactory<E> factory)
++    {}
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandler.java b/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandler.java
+new file mode 100644
+index 000000000..5712d726e
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandler.java
+@@ -0,0 +1,12 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.texture.Sprite;
++import net.minecraft.fluid.FluidState;
++import net.minecraft.util.math.BlockPos;
++import net.minecraft.world.BlockRenderView;
++import org.jetbrains.annotations.Nullable;
++
++public interface FluidRenderHandler
++{
++    Sprite[] getFluidSprites(@Nullable BlockRenderView view, @Nullable BlockPos pos, FluidState state);
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandlerRegistry.java b/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandlerRegistry.java
+new file mode 100644
+index 000000000..96cdd1a74
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/FluidRenderHandlerRegistry.java
+@@ -0,0 +1,48 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.MinecraftClient;
++import net.minecraft.client.texture.Sprite;
++import net.minecraft.fluid.Fluid;
++import net.minecraft.screen.PlayerScreenHandler;
++import net.minecraft.util.Identifier;
++import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
++
++/**
++ * The still, flowing and overlay sprites of a fluid, read from its NeoForge client extension.
++ */
++public final class FluidRenderHandlerRegistry
++{
++    public static final FluidRenderHandlerRegistry INSTANCE = new FluidRenderHandlerRegistry();
++
++    private FluidRenderHandlerRegistry()
++    {}
++
++    public FluidRenderHandler get(Fluid fluid)
++    {
++        if (fluid == null)
++        {
++            return null;
++        }
++
++        IClientFluidTypeExtensions extensions = IClientFluidTypeExtensions.of(fluid);
++
++        return (view, pos, state) ->
++        {
++            Identifier still = view != null && pos != null ? extensions.getStillTexture(state, view, pos) : extensions.getStillTexture();
++            Identifier flowing = view != null && pos != null ? extensions.getFlowingTexture(state, view, pos) : extensions.getFlowingTexture();
++            Identifier overlay = view != null && pos != null ? extensions.getOverlayTexture(state, view, pos) : extensions.getOverlayTexture();
++
++            return new Sprite[] {sprite(still), sprite(flowing), sprite(overlay)};
++        };
++    }
++
++    private static Sprite sprite(Identifier id)
++    {
++        if (id == null)
++        {
++            return null;
++        }
++
++        return MinecraftClient.getInstance().getSpriteAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE).apply(id);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/HudRenderCallback.java b/src/client/java/mchorse/bbs_mod/platform/client/HudRenderCallback.java
+new file mode 100644
+index 000000000..db62b9097
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/HudRenderCallback.java
+@@ -0,0 +1,20 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++import net.minecraft.client.gui.DrawContext;
++import net.minecraft.client.render.RenderTickCounter;
++
++@FunctionalInterface
++public interface HudRenderCallback
++{
++    Event<HudRenderCallback> EVENT = EventFactory.createArrayBacked(HudRenderCallback.class, (listeners) -> (drawContext, tickCounter) ->
++    {
++        for (HudRenderCallback event : listeners)
++        {
++            event.onHudRender(drawContext, tickCounter);
++        }
++    });
++
++    void onHudRender(DrawContext drawContext, RenderTickCounter tickCounter);
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/InvalidateRenderStateCallback.java b/src/client/java/mchorse/bbs_mod/platform/client/InvalidateRenderStateCallback.java
+new file mode 100644
+index 000000000..bd6fb516e
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/InvalidateRenderStateCallback.java
+@@ -0,0 +1,21 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++
++/**
++ * Called when the world renderer reloads (resource packs, graphics options, F3+A).
++ */
++@FunctionalInterface
++public interface InvalidateRenderStateCallback
++{
++    Event<InvalidateRenderStateCallback> EVENT = EventFactory.createArrayBacked(InvalidateRenderStateCallback.class, (listeners) -> () ->
++    {
++        for (InvalidateRenderStateCallback event : listeners)
++        {
++            event.onInvalidate();
++        }
++    });
++
++    void onInvalidate();
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/ItemTooltipCallback.java b/src/client/java/mchorse/bbs_mod/platform/client/ItemTooltipCallback.java
+new file mode 100644
+index 000000000..85b36f309
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/ItemTooltipCallback.java
+@@ -0,0 +1,24 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++import net.minecraft.item.Item;
++import net.minecraft.item.ItemStack;
++import net.minecraft.item.tooltip.TooltipType;
++import net.minecraft.text.Text;
++
++import java.util.List;
++
++@FunctionalInterface
++public interface ItemTooltipCallback
++{
++    Event<ItemTooltipCallback> EVENT = EventFactory.createArrayBacked(ItemTooltipCallback.class, (callbacks) -> (stack, context, type, lines) ->
++    {
++        for (ItemTooltipCallback callback : callbacks)
++        {
++            callback.getTooltip(stack, context, type, lines);
++        }
++    });
++
++    void getTooltip(ItemStack stack, Item.TooltipContext tooltipContext, TooltipType tooltipType, List<Text> lines);
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/KeyBindingHelper.java b/src/client/java/mchorse/bbs_mod/platform/client/KeyBindingHelper.java
+new file mode 100644
+index 000000000..f5a276e78
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/KeyBindingHelper.java
+@@ -0,0 +1,36 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.option.KeyBinding;
++import net.minecraft.client.util.InputUtil;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * Key bindings are handed to NeoForge in {@code RegisterKeyMappingsEvent}, by the client bridge.
++ */
++public final class KeyBindingHelper
++{
++    private static final List<KeyBinding> KEYS = new ArrayList<>();
++
++    private KeyBindingHelper()
++    {}
++
++    public static synchronized KeyBinding registerKeyBinding(KeyBinding keyBinding)
++    {
++        KEYS.add(keyBinding);
++
++        return keyBinding;
++    }
++
++    public static InputUtil.Key getBoundKeyOf(KeyBinding keyBinding)
++    {
++        return keyBinding.boundKey;
++    }
++
++    public static synchronized List<KeyBinding> getKeyBindings()
++    {
++        return Collections.unmodifiableList(new ArrayList<>(KEYS));
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/NeoForgeClientBridge.java b/src/client/java/mchorse/bbs_mod/platform/client/NeoForgeClientBridge.java
+new file mode 100644
+index 000000000..35771565a
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/NeoForgeClientBridge.java
+@@ -0,0 +1,155 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.NeoForgeBridge;
++import mchorse.bbs_mod.platform.PacketSender;
++import mchorse.bbs_mod.platform.ResourceManagerHelper;
++import net.minecraft.client.MinecraftClient;
++import net.minecraft.client.network.ClientPlayerEntity;
++import net.minecraft.client.option.KeyBinding;
++import net.minecraft.client.render.VertexConsumerProvider;
++import net.minecraft.client.render.item.BuiltinModelItemRenderer;
++import net.minecraft.client.render.model.json.ModelTransformationMode;
++import net.minecraft.client.util.math.MatrixStack;
++import net.minecraft.item.Item;
++import net.minecraft.item.ItemStack;
++import net.minecraft.network.packet.CustomPayload;
++import net.minecraft.resource.SynchronousResourceReloader;
++import net.neoforged.bus.api.IEventBus;
++import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
++import net.neoforged.neoforge.client.event.EntityRenderersEvent;
++import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
++import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
++import net.neoforged.neoforge.client.event.RenderGuiEvent;
++import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
++import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
++import net.neoforged.neoforge.common.NeoForge;
++import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
++import net.neoforged.neoforge.network.handling.IPayloadContext;
++
++import java.util.Map;
++
++/**
++ * Posts the NeoForge client events to the stand-in Fabric events, and hands NeoForge what was
++ * registered through the stand-in registries (key bindings, renderers, reload listeners).
++ */
++public final class NeoForgeClientBridge
++{
++    private NeoForgeClientBridge()
++    {}
++
++    public static void register(IEventBus modBus)
++    {
++        NeoForgeBridge.setClientReceiver(NeoForgeClientBridge::receive);
++
++        modBus.addListener((RegisterKeyMappingsEvent event) ->
++        {
++            for (KeyBinding keyBinding : KeyBindingHelper.getKeyBindings())
++            {
++                event.register(keyBinding);
++            }
++        });
++        modBus.addListener(NeoForgeClientBridge::registerRenderers);
++        modBus.addListener((RegisterClientExtensionsEvent event) ->
++        {
++            for (Map.Entry<Item, BuiltinItemRendererRegistry.DynamicItemRenderer> entry : BuiltinItemRendererRegistry.INSTANCE.getRenderers().entrySet())
++            {
++                BuiltinItemRendererRegistry.DynamicItemRenderer renderer = entry.getValue();
++
++                event.registerItem(new IClientItemExtensions()
++                {
++                    private BuiltinModelItemRenderer itemRenderer;
++
++                    @Override
++                    public BuiltinModelItemRenderer getCustomRenderer()
++                    {
++                        if (this.itemRenderer == null)
++                        {
++                            this.itemRenderer = new DynamicBuiltinItemRenderer(renderer);
++                        }
++
++                        return this.itemRenderer;
++                    }
++                }, entry.getKey());
++            }
++        });
++        modBus.addListener((RegisterClientReloadListenersEvent event) ->
++        {
++            for (SynchronousResourceReloader listener : ResourceManagerHelper.get(net.minecraft.resource.ResourceType.CLIENT_RESOURCES).getListeners())
++            {
++                event.registerReloadListener(listener);
++            }
++        });
++
++        IEventBus bus = NeoForge.EVENT_BUS;
++
++        bus.addListener((RenderGuiEvent.Post event) -> HudRenderCallback.EVENT.invoker().onHudRender(event.getGuiGraphics(), event.getPartialTick()));
++        bus.addListener((ItemTooltipEvent event) -> ItemTooltipCallback.EVENT.invoker().getTooltip(event.getItemStack(), event.getContext(), event.getFlags(), event.getToolTip()));
++        bus.addListener((ClientPlayerNetworkEvent.LoggingIn event) ->
++        {
++            MinecraftClient client = MinecraftClient.getInstance();
++
++            ClientPlayConnectionEvents.JOIN.invoker().onPlayReady(client.getNetworkHandler(), ClientPlayNetworking.getSender(), client);
++        });
++        bus.addListener((ClientPlayerNetworkEvent.LoggingOut event) ->
++        {
++            MinecraftClient client = MinecraftClient.getInstance();
++
++            ClientPlayConnectionEvents.DISCONNECT.invoker().onPlayDisconnect(client.getNetworkHandler(), client);
++        });
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event)
++    {
++        for (EntityRendererRegistry.Entry<?> entry : EntityRendererRegistry.getEntries())
++        {
++            event.registerEntityRenderer((net.minecraft.entity.EntityType) entry.type(), entry.factory());
++        }
++
++        for (BlockEntityRendererRegistry.Entry<?> entry : BlockEntityRendererRegistry.getEntries())
++        {
++            event.registerBlockEntityRenderer((net.minecraft.block.entity.BlockEntityType) entry.type(), entry.factory());
++        }
++    }
++
++    private static void receive(CustomPayload payload, IPayloadContext context)
++    {
++        dispatch(payload, context);
++    }
++
++    @SuppressWarnings("unchecked")
++    private static <T extends CustomPayload> void dispatch(T payload, IPayloadContext context)
++    {
++        ClientPlayNetworking.PlayPayloadHandler<T> handler = ClientPlayNetworking.getReceiver((CustomPayload.Id<T>) payload.getId());
++
++        if (handler == null)
++        {
++            return;
++        }
++
++        MinecraftClient client = MinecraftClient.getInstance();
++
++        handler.receive(payload, new ClientContext(client, client.player, ClientPlayNetworking.getSender()));
++    }
++
++    private record ClientContext(MinecraftClient client, ClientPlayerEntity player, PacketSender responseSender) implements ClientPlayNetworking.Context
++    {}
++
++    private static class DynamicBuiltinItemRenderer extends BuiltinModelItemRenderer
++    {
++        private final BuiltinItemRendererRegistry.DynamicItemRenderer renderer;
++
++        public DynamicBuiltinItemRenderer(BuiltinItemRendererRegistry.DynamicItemRenderer renderer)
++        {
++            super(MinecraftClient.getInstance().getBlockEntityRenderDispatcher(), MinecraftClient.getInstance().getEntityModelLoader());
++
++            this.renderer = renderer;
++        }
++
++        @Override
++        public void render(ItemStack stack, ModelTransformationMode mode, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, int overlay)
++        {
++            this.renderer.render(stack, mode, matrices, vertexConsumers, light, overlay);
++        }
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContext.java b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContext.java
+new file mode 100644
+index 000000000..89d746de7
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContext.java
+@@ -0,0 +1,51 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.render.Camera;
++import net.minecraft.client.render.Frustum;
++import net.minecraft.client.render.GameRenderer;
++import net.minecraft.client.render.LightmapTextureManager;
++import net.minecraft.client.render.RenderTickCounter;
++import net.minecraft.client.render.VertexConsumerProvider;
++import net.minecraft.client.render.WorldRenderer;
++import net.minecraft.client.util.math.MatrixStack;
++import net.minecraft.client.world.ClientWorld;
++import net.minecraft.util.profiler.Profiler;
++import org.jetbrains.annotations.Nullable;
++import org.joml.Matrix4f;
++
++/**
++ * The state of one world render pass, as Fabric API's world render context.
++ */
++public interface WorldRenderContext
++{
++    WorldRenderer worldRenderer();
++
++    @Nullable
++    MatrixStack matrixStack();
++
++    RenderTickCounter tickCounter();
++
++    boolean blockOutlines();
++
++    Camera camera();
++
++    GameRenderer gameRenderer();
++
++    LightmapTextureManager lightmapTextureManager();
++
++    Matrix4f projectionMatrix();
++
++    Matrix4f positionMatrix();
++
++    ClientWorld world();
++
++    Profiler profiler();
++
++    boolean advancedTranslucency();
++
++    @Nullable
++    VertexConsumerProvider consumers();
++
++    @Nullable
++    Frustum frustum();
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContextImpl.java b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContextImpl.java
+new file mode 100644
+index 000000000..d8668daf1
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderContextImpl.java
+@@ -0,0 +1,155 @@
++package mchorse.bbs_mod.platform.client;
++
++import net.minecraft.client.render.Camera;
++import net.minecraft.client.render.Frustum;
++import net.minecraft.client.render.GameRenderer;
++import net.minecraft.client.render.LightmapTextureManager;
++import net.minecraft.client.render.RenderTickCounter;
++import net.minecraft.client.render.VertexConsumerProvider;
++import net.minecraft.client.render.WorldRenderer;
++import net.minecraft.client.util.math.MatrixStack;
++import net.minecraft.client.world.ClientWorld;
++import net.minecraft.util.profiler.Profiler;
++import org.joml.Matrix4f;
++
++public final class WorldRenderContextImpl implements WorldRenderContext
++{
++    private WorldRenderer worldRenderer;
++    private RenderTickCounter tickCounter;
++    private MatrixStack matrixStack;
++    private boolean blockOutlines;
++    private Camera camera;
++    private Frustum frustum;
++    private GameRenderer gameRenderer;
++    private LightmapTextureManager lightmapTextureManager;
++    private Matrix4f projectionMatrix;
++    private Matrix4f positionMatrix;
++    private VertexConsumerProvider consumers;
++    private Profiler profiler;
++    private boolean advancedTranslucency;
++    private ClientWorld world;
++
++    public void prepare(
++        WorldRenderer worldRenderer,
++        RenderTickCounter delta,
++        boolean blockOutlines,
++        Camera camera,
++        GameRenderer gameRenderer,
++        LightmapTextureManager lightmapTextureManager,
++        Matrix4f projectionMatrix,
++        Matrix4f positionMatrix,
++        VertexConsumerProvider consumers,
++        Profiler profiler,
++        boolean advancedTranslucency,
++        ClientWorld world
++    )
++    {
++        this.worldRenderer = worldRenderer;
++        this.tickCounter = delta;
++        this.matrixStack = null;
++        this.blockOutlines = blockOutlines;
++        this.camera = camera;
++        this.gameRenderer = gameRenderer;
++        this.lightmapTextureManager = lightmapTextureManager;
++        this.projectionMatrix = projectionMatrix;
++        this.positionMatrix = positionMatrix;
++        this.consumers = consumers;
++        this.profiler = profiler;
++        this.advancedTranslucency = advancedTranslucency;
++        this.world = world;
++    }
++
++    public void setFrustum(Frustum frustum)
++    {
++        this.frustum = frustum;
++    }
++
++    public void setMatrixStack(MatrixStack matrixStack)
++    {
++        this.matrixStack = matrixStack;
++    }
++
++    @Override
++    public WorldRenderer worldRenderer()
++    {
++        return this.worldRenderer;
++    }
++
++    @Override
++    public MatrixStack matrixStack()
++    {
++        return this.matrixStack;
++    }
++
++    @Override
++    public RenderTickCounter tickCounter()
++    {
++        return this.tickCounter;
++    }
++
++    @Override
++    public boolean blockOutlines()
++    {
++        return this.blockOutlines;
++    }
++
++    @Override
++    public Camera camera()
++    {
++        return this.camera;
++    }
++
++    @Override
++    public GameRenderer gameRenderer()
++    {
++        return this.gameRenderer;
++    }
++
++    @Override
++    public LightmapTextureManager lightmapTextureManager()
++    {
++        return this.lightmapTextureManager;
++    }
++
++    @Override
++    public Matrix4f projectionMatrix()
++    {
++        return this.projectionMatrix;
++    }
++
++    @Override
++    public Matrix4f positionMatrix()
++    {
++        return this.positionMatrix;
++    }
++
++    @Override
++    public ClientWorld world()
++    {
++        return this.world;
++    }
++
++    @Override
++    public Profiler profiler()
++    {
++        return this.profiler;
++    }
++
++    @Override
++    public boolean advancedTranslucency()
++    {
++        return this.advancedTranslucency;
++    }
++
++    @Override
++    public VertexConsumerProvider consumers()
++    {
++        return this.consumers;
++    }
++
++    @Override
++    public Frustum frustum()
++    {
++        return this.frustum;
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderEvents.java b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderEvents.java
+new file mode 100644
+index 000000000..ec5765ec4
+--- /dev/null
++++ b/src/client/java/mchorse/bbs_mod/platform/client/WorldRenderEvents.java
+@@ -0,0 +1,126 @@
++package mchorse.bbs_mod.platform.client;
++
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
++
++/**
++ * The stages of the world render pass, fired from the same places in {@code WorldRenderer.render}
++ * as Fabric API fires its own (see {@code WorldRendererEventsMixin}).
++ */
++public final class WorldRenderEvents
++{
++    public static final Event<Start> START = EventFactory.createArrayBacked(Start.class, (callbacks) -> (context) ->
++    {
++        for (Start callback : callbacks)
++        {
++            callback.onStart(context);
++        }
++    });
++
++    public static final Event<AfterSetup> AFTER_SETUP = EventFactory.createArrayBacked(AfterSetup.class, (callbacks) -> (context) ->
++    {
++        for (AfterSetup callback : callbacks)
++        {
++            callback.afterSetup(context);
++        }
++    });
++
++    public static final Event<BeforeEntities> BEFORE_ENTITIES = EventFactory.createArrayBacked(BeforeEntities.class, (callbacks) -> (context) ->
++    {
++        for (BeforeEntities callback : callbacks)
++        {
++            callback.beforeEntities(context);
++        }
++    });
++
++    public static final Event<AfterEntities> AFTER_ENTITIES = EventFactory.createArrayBacked(AfterEntities.class, (callbacks) -> (context) ->
++    {
++        for (AfterEntities callback : callbacks)
++        {
++            callback.afterEntities(context);
++        }
++    });
++
++    public static final Event<DebugRender> BEFORE_DEBUG_RENDER = EventFactory.createArrayBacked(DebugRender.class, (callbacks) -> (context) ->
++    {
++        for (DebugRender callback : callbacks)
++        {
++            callback.beforeDebugRender(context);
++        }
++    });
++
++    public static final Event<AfterTranslucent> AFTER_TRANSLUCENT = EventFactory.createArrayBacked(AfterTranslucent.class, (callbacks) -> (context) ->
++    {
++        for (AfterTranslucent callback : callbacks)
++        {
++            callback.afterTranslucent(context);
++        }
++    });
++
++    public static final Event<Last> LAST = EventFactory.createArrayBacked(Last.class, (callbacks) -> (context) ->
++    {
++        for (Last callback : callbacks)
++        {
++            callback.onLast(context);
++        }
++    });
++
++    public static final Event<End> END = EventFactory.createArrayBacked(End.class, (callbacks) -> (context) ->
++    {
++        for (End callback : callbacks)
++        {
++            callback.onEnd(context);
++        }
++    });
++
++    private WorldRenderEvents()
++    {}
++
++    @FunctionalInterface
++    public interface Start
++    {
++        void onStart(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface AfterSetup
++    {
++        void afterSetup(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface BeforeEntities
++    {
++        void beforeEntities(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface AfterEntities
++    {
++        void afterEntities(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface DebugRender
++    {
++        void beforeDebugRender(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface AfterTranslucent
++    {
++        void afterTranslucent(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface Last
++    {
++        void onLast(WorldRenderContext context);
++    }
++
++    @FunctionalInterface
++    public interface End
++    {
++        void onEnd(WorldRenderContext context);
++    }
++}
+diff --git a/src/client/java/mchorse/bbs_mod/ui/dashboard/UIDashboard.java b/src/client/java/mchorse/bbs_mod/ui/dashboard/UIDashboard.java
+index f908bde29..a25046317 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/dashboard/UIDashboard.java
++++ b/src/client/java/mchorse/bbs_mod/ui/dashboard/UIDashboard.java
+@@ -44,7 +44,7 @@ import mchorse.bbs_mod.ui.utils.UIUtils;
+ import mchorse.bbs_mod.ui.utils.icons.Icons;
+ import mchorse.bbs_mod.utils.MathUtils;
+ import mchorse.bbs_mod.utils.colors.Colors;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.option.Perspective;
+ import net.minecraft.entity.Entity;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/UIDashboardPanel.java b/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/UIDashboardPanel.java
+index 066f95cca..fabc755ea 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/UIDashboardPanel.java
++++ b/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/UIDashboardPanel.java
+@@ -3,7 +3,7 @@ package mchorse.bbs_mod.ui.dashboard.panels;
+ import mchorse.bbs_mod.ui.dashboard.UIDashboard;
+ import mchorse.bbs_mod.ui.framework.UIContext;
+ import mchorse.bbs_mod.ui.framework.elements.UIElement;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/landing/UILandingScreen.java b/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/landing/UILandingScreen.java
+index dafb2e1a5..769d03258 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/landing/UILandingScreen.java
++++ b/src/client/java/mchorse/bbs_mod/ui/dashboard/panels/landing/UILandingScreen.java
+@@ -19,7 +19,7 @@ import mchorse.bbs_mod.ui.utils.UIUtils;
+ import mchorse.bbs_mod.ui.utils.context.ContextMenuManager;
+ import mchorse.bbs_mod.ui.utils.icons.Icons;
+ import mchorse.bbs_mod.utils.colors.Colors;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.Platform;
+ 
+ import java.io.File;
+ import java.util.ArrayList;
+@@ -173,7 +173,7 @@ public class UILandingScreen extends UIElement
+ 
+     private static String getReleaseVersion()
+     {
+-        return FabricLoader.getInstance().getModContainer(BBSMod.MOD_ID)
++        return Platform.getInstance().getModContainer(BBSMod.MOD_ID)
+             .map((mod) ->
+             {
+                 String version = mod.getMetadata().getVersion().getFriendlyString();
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/UIFilmPanel.java b/src/client/java/mchorse/bbs_mod/ui/film/UIFilmPanel.java
+index 2e5c6b351..8f9c56c47 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/UIFilmPanel.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/UIFilmPanel.java
+@@ -74,7 +74,7 @@ import mchorse.bbs_mod.utils.keyframes.Keyframe;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeSegment;
+ import mchorse.bbs_mod.utils.presets.PresetManager;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.network.ClientPlayerEntity;
+ import net.minecraft.util.math.Vec3d;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmEditorController.java b/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmEditorController.java
+index f93194361..f9c322295 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmEditorController.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmEditorController.java
+@@ -23,7 +23,7 @@ import mchorse.bbs_mod.utils.keyframes.Keyframe;
+ import mchorse.bbs_mod.utils.profiler.BBSProfiler;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeSegment;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ 
+ import java.util.List;
+ import java.util.Map;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmStencilPicker.java b/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmStencilPicker.java
+index 18ff19436..b72f9c543 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmStencilPicker.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/controller/FilmStencilPicker.java
+@@ -24,7 +24,7 @@ import mchorse.bbs_mod.ui.utils.Gizmo;
+ import mchorse.bbs_mod.utils.MatrixStackUtils;
+ import mchorse.bbs_mod.utils.Pair;
+ import mchorse.bbs_mod.utils.profiler.BBSProfiler;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.util.math.MatrixStack;
+ import org.joml.Matrix3f;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/controller/MotionPath.java b/src/client/java/mchorse/bbs_mod/ui/film/controller/MotionPath.java
+index 818ba81da..f1bd1d3f3 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/controller/MotionPath.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/controller/MotionPath.java
+@@ -19,7 +19,7 @@ import mchorse.bbs_mod.settings.values.ui.ValueMotionPath;
+ import mchorse.bbs_mod.utils.colors.Colors;
+ import mchorse.bbs_mod.utils.keyframes.Keyframe;
+ import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.render.BufferBuilder;
+ import net.minecraft.client.render.BufferRenderer;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/controller/UIFilmController.java b/src/client/java/mchorse/bbs_mod/ui/film/controller/UIFilmController.java
+index 8dca5034b..30b230cf6 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/controller/UIFilmController.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/controller/UIFilmController.java
+@@ -66,7 +66,7 @@ import mchorse.bbs_mod.utils.Pair;
+ import mchorse.bbs_mod.utils.profiler.BBSProfiler;
+ import mchorse.bbs_mod.utils.PlayerUtils;
+ import mchorse.bbs_mod.utils.RayTracing;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.option.GameOptions;
+ import net.minecraft.client.util.InputUtil;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/film/utils/shader/ShaderCurvePicker.java b/src/client/java/mchorse/bbs_mod/ui/film/utils/shader/ShaderCurvePicker.java
+index a81bb3724..4c97a49b2 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/film/utils/shader/ShaderCurvePicker.java
++++ b/src/client/java/mchorse/bbs_mod/ui/film/utils/shader/ShaderCurvePicker.java
+@@ -7,7 +7,7 @@ import mchorse.bbs_mod.ui.framework.UIContext;
+ import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
+ import mchorse.bbs_mod.utils.iris.IrisShaderMenu;
+ import mchorse.bbs_mod.utils.iris.ShaderMenu;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.Platform;
+ 
+ import java.util.ArrayList;
+ import java.util.HashSet;
+@@ -37,7 +37,7 @@ public final class ShaderCurvePicker
+      */
+     public static boolean open(UIContext context, List<String> existing, Consumer<String> callback)
+     {
+-        if (!FabricLoader.getInstance().isModLoaded("iris"))
++        if (!Platform.getInstance().isModLoaded("iris"))
+         {
+             return false;
+         }
+diff --git a/src/client/java/mchorse/bbs_mod/ui/framework/UIBaseMenu.java b/src/client/java/mchorse/bbs_mod/ui/framework/UIBaseMenu.java
+index 333f01606..4f518abbb 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/framework/UIBaseMenu.java
++++ b/src/client/java/mchorse/bbs_mod/ui/framework/UIBaseMenu.java
+@@ -15,7 +15,7 @@ import mchorse.bbs_mod.ui.utils.Gizmo;
+ import mchorse.bbs_mod.ui.utils.InterfaceBlur;
+ import mchorse.bbs_mod.ui.utils.renderers.InputRenderer;
+ import mchorse.bbs_mod.utils.MathUtils;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import org.lwjgl.glfw.GLFW;
+ import org.lwjgl.opengl.GL11;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/framework/UIScreen.java b/src/client/java/mchorse/bbs_mod/ui/framework/UIScreen.java
+index 205041c23..87d563cdd 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/framework/UIScreen.java
++++ b/src/client/java/mchorse/bbs_mod/ui/framework/UIScreen.java
+@@ -12,7 +12,7 @@ import mchorse.bbs_mod.ui.UIKeys;
+ import mchorse.bbs_mod.ui.utils.IFileDropListener;
+ import mchorse.bbs_mod.ui.utils.UIUtils;
+ import mchorse.bbs_mod.utils.FFMpegUtils;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.gui.DrawContext;
+ import net.minecraft.client.gui.screen.Screen;
+diff --git a/src/client/java/mchorse/bbs_mod/ui/framework/elements/input/list/UIVanillaSoundList.java b/src/client/java/mchorse/bbs_mod/ui/framework/elements/input/list/UIVanillaSoundList.java
+index c9b916a3f..7d9313c9f 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/framework/elements/input/list/UIVanillaSoundList.java
++++ b/src/client/java/mchorse/bbs_mod/ui/framework/elements/input/list/UIVanillaSoundList.java
+@@ -10,7 +10,7 @@ import mchorse.bbs_mod.ui.framework.elements.utils.RowStyle;
+ import mchorse.bbs_mod.ui.utils.icons.Icons;
+ import mchorse.bbs_mod.utils.IOUtils;
+ import mchorse.bbs_mod.utils.colors.Colors;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.Platform;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.registry.Registries;
+ import net.minecraft.registry.Registry;
+@@ -507,7 +507,7 @@ public class UIVanillaSoundList extends UIStringList
+         {
+             String originalName = this.removePrefix(displayName);
+ 
+-            File gameDir = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().toFile();
++            File gameDir = mchorse.bbs_mod.platform.Platform.getInstance().getGameDir().toFile();
+             File audioDir = new File(gameDir, "config/bbs/assets/audio");
+ 
+             if (!audioDir.exists() || !audioDir.isDirectory())
+@@ -640,7 +640,7 @@ public class UIVanillaSoundList extends UIStringList
+     {
+         try
+         {
+-            File gameDir = FabricLoader.getInstance().getGameDir().toFile();
++            File gameDir = Platform.getInstance().getGameDir().toFile();
+             File audioDir = new File(gameDir, "config/bbs/assets/audio");
+             
+             if (!audioDir.exists())
+diff --git a/src/client/java/mchorse/bbs_mod/ui/model_blocks/UIModelBlockPanel.java b/src/client/java/mchorse/bbs_mod/ui/model_blocks/UIModelBlockPanel.java
+index 2d3ef1732..e7472c069 100644
+--- a/src/client/java/mchorse/bbs_mod/ui/model_blocks/UIModelBlockPanel.java
++++ b/src/client/java/mchorse/bbs_mod/ui/model_blocks/UIModelBlockPanel.java
+@@ -60,7 +60,7 @@ import mchorse.bbs_mod.utils.PlayerUtils;
+ import mchorse.bbs_mod.utils.RayTracing;
+ import mchorse.bbs_mod.utils.colors.Colors;
+ import mchorse.bbs_mod.utils.pose.Transform;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
++import mchorse.bbs_mod.platform.client.WorldRenderContext;
+ import net.minecraft.client.MinecraftClient;
+ import net.minecraft.client.gl.GlUniform;
+ import net.minecraft.entity.EquipmentSlot;
+diff --git a/src/client/resources/bbs.client.mixins.json b/src/client/resources/bbs.client.mixins.json
+index 297f4709e..5df10fb47 100644
+--- a/src/client/resources/bbs.client.mixins.json
++++ b/src/client/resources/bbs.client.mixins.json
+@@ -56,7 +56,10 @@
+         "RenderTickCounterAccessor",
+         "CameraInvoker",
+         "ParticleManagerInvoker",
+-        "ParticleMixin"
++        "ParticleMixin",
++        "platform.MinecraftClientEventsMixin",
++        "platform.ClientWorldEventsMixin",
++        "platform.WorldRendererEventsMixin"
+     ],
+     "injectors": {
+         "defaultRequire": 1
+diff --git a/src/main/java/mchorse/bbs_mod/BBSMod.java b/src/main/java/mchorse/bbs_mod/BBSMod.java
+index e45ba3b32..88ce1726a 100644
+--- a/src/main/java/mchorse/bbs_mod/BBSMod.java
++++ b/src/main/java/mchorse/bbs_mod/BBSMod.java
+@@ -92,21 +92,14 @@ import mchorse.bbs_mod.utils.clips.Clip;
+ import mchorse.bbs_mod.utils.clips.ClipFactory;
+ import mchorse.bbs_mod.utils.colors.Colors;
+ import mchorse.bbs_mod.utils.factory.MapFactory;
+-import net.fabricmc.api.ModInitializer;
+-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+-import net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory;
+-import net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry;
+-import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+-import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
+-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+-import net.fabricmc.fabric.api.object.builder.v1.block.FabricBlockSettings;
+-import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+-import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+-import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.ModInitializer;
++import mchorse.bbs_mod.platform.CommandRegistrationCallback;
++import mchorse.bbs_mod.platform.ServerEntityEvents;
++import mchorse.bbs_mod.platform.ServerLifecycleEvents;
++import mchorse.bbs_mod.platform.ServerTickEvents;
++import mchorse.bbs_mod.platform.EntityTrackingEvents;
++import mchorse.bbs_mod.platform.ServerPlayConnectionEvents;
++import mchorse.bbs_mod.platform.Platform;
+ import mchorse.bbs_mod.data.DataStorageUtils;
+ import mchorse.bbs_mod.data.GameRegistries;
+ import net.minecraft.block.Block;
+@@ -122,7 +115,10 @@ import net.minecraft.item.ItemGroup;
+ import net.minecraft.item.ItemStack;
+ import net.minecraft.nbt.NbtCompound;
+ import net.minecraft.registry.Registries;
++import net.minecraft.block.AbstractBlock;
+ import net.minecraft.registry.Registry;
++import net.minecraft.registry.RegistryKeys;
++import net.neoforged.neoforge.registries.RegisterEvent;
+ import net.minecraft.registry.RegistryWrapper;
+ import net.minecraft.server.MinecraftServer;
+ import net.minecraft.server.network.ServerPlayerEntity;
+@@ -168,92 +164,161 @@ public class BBSMod implements ModInitializer
+     private static MapFactory<Clip, ClipFactoryData> factoryCameraClips;
+     private static MapFactory<Clip, ClipFactoryData> factoryActionClips;
+ 
+-    public static final EntityType<ActorEntity> ACTOR_ENTITY = Registry.register(
+-        Registries.ENTITY_TYPE,
+-        Identifier.of(MOD_ID, "actor"),
+-        FabricEntityTypeBuilder.create(SpawnGroup.CREATURE, ActorEntity::new)
+-            .dimensions(EntityDimensions.fixed(0.6F, 1.8F))
+-            .trackRangeBlocks(256)
+-            .trackedUpdateRate(1)
+-            .build());
+-
+-    public static final EntityType<GunProjectileEntity> GUN_PROJECTILE_ENTITY = Registry.register(
+-        Registries.ENTITY_TYPE,
+-        Identifier.of(MOD_ID, "gun_projectile"),
+-        FabricEntityTypeBuilder.create(SpawnGroup.CREATURE, GunProjectileEntity::new)
+-            .dimensions(EntityDimensions.fixed(0.25F, 0.25F))
+-            .trackRangeChunks(24)
+-            .trackedUpdateRate(1)
+-            .build());
+-
+-    public static final Block MODEL_BLOCK = new ModelBlock(FabricBlockSettings.create()
+-        .noBlockBreakParticles()
+-        .dropsNothing()
+-        .noCollision()
+-        .nonOpaque()
+-        .notSolid()
+-        .strength(0F)
+-        /* The hitbox comes from the block entity, so the state's shape cache
+-         * must stay off — with it on, the per-block shape would never be asked. */
+-        .dynamicBounds()
+-        .luminance((state) -> state.get(ModelBlock.LIGHT_LEVEL)));
+-    public static final Block CHROMA_RED_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_GREEN_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_BLUE_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_CYAN_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_MAGENTA_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_YELLOW_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_BLACK_BLOCK = createChromaBlock();
+-    public static final Block CHROMA_WHITE_BLOCK = createChromaBlock();
+-
+-    public static final BlockItem MODEL_BLOCK_ITEM = new BlockItem(MODEL_BLOCK, new Item.Settings());
+-    public static final GunItem GUN_ITEM = new GunItem(new Item.Settings().maxCount(1));
++    /* NeoForge only lets blocks, items and the rest into the registries in its RegisterEvent, so they
++     * are created there (see registerContent) instead of in these fields' initializers. */
++    public static EntityType<ActorEntity> ACTOR_ENTITY;
++    public static EntityType<GunProjectileEntity> GUN_PROJECTILE_ENTITY;
++
++    public static Block MODEL_BLOCK;
++    public static Block CHROMA_RED_BLOCK;
++    public static Block CHROMA_GREEN_BLOCK;
++    public static Block CHROMA_BLUE_BLOCK;
++    public static Block CHROMA_CYAN_BLOCK;
++    public static Block CHROMA_MAGENTA_BLOCK;
++    public static Block CHROMA_YELLOW_BLOCK;
++    public static Block CHROMA_BLACK_BLOCK;
++    public static Block CHROMA_WHITE_BLOCK;
++
++    public static BlockItem MODEL_BLOCK_ITEM;
++    public static GunItem GUN_ITEM;
+     /* Plain vanilla item on purpose: the region selection it drives lives entirely on the client,
+      * so there is nothing for a custom Item subclass to hold (see StructureSelection). */
+-    public static final Item STRUCTURE_WAND_ITEM = new Item(new Item.Settings().maxCount(1));
+-    public static final BlockItem CHROMA_RED_BLOCK_ITEM = new BlockItem(CHROMA_RED_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_GREEN_BLOCK_ITEM = new BlockItem(CHROMA_GREEN_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_BLUE_BLOCK_ITEM = new BlockItem(CHROMA_BLUE_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_CYAN_BLOCK_ITEM = new BlockItem(CHROMA_CYAN_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_MAGENTA_BLOCK_ITEM = new BlockItem(CHROMA_MAGENTA_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_YELLOW_BLOCK_ITEM = new BlockItem(CHROMA_YELLOW_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_BLACK_BLOCK_ITEM = new BlockItem(CHROMA_BLACK_BLOCK, new Item.Settings());
+-    public static final BlockItem CHROMA_WHITE_BLOCK_ITEM = new BlockItem(CHROMA_WHITE_BLOCK, new Item.Settings());
+-
+-    public static final GameRules.Key<GameRules.BooleanRule> BBS_EDITING_RULE = GameRuleRegistry.register("bbsEditing", GameRules.Category.MISC, GameRuleFactory.createBooleanRule(true));
+-
+-    public static final BlockEntityType<ModelBlockEntity> MODEL_BLOCK_ENTITY = Registry.register(
+-        Registries.BLOCK_ENTITY_TYPE,
+-        Identifier.of(MOD_ID, "model_block_entity"),
+-        FabricBlockEntityTypeBuilder.create(ModelBlockEntity::new, MODEL_BLOCK).build()
+-    );
+-
+-    public static final ItemGroup ITEM_GROUP = FabricItemGroup.builder()
+-        .icon(() -> createModelBlockStack(Link.assets("textures/icon.png")))
+-        .displayName(Text.translatable("itemGroup.bbs.main"))
+-        .entries((context, entries) ->
+-        {
+-            entries.add(createModelBlockStack(Link.assets("textures/model_block.png")));
+-            entries.add(CHROMA_RED_BLOCK_ITEM);
+-            entries.add(CHROMA_GREEN_BLOCK_ITEM);
+-            entries.add(CHROMA_BLUE_BLOCK_ITEM);
+-            entries.add(CHROMA_CYAN_BLOCK_ITEM);
+-            entries.add(CHROMA_MAGENTA_BLOCK_ITEM);
+-            entries.add(CHROMA_YELLOW_BLOCK_ITEM);
+-            entries.add(CHROMA_BLACK_BLOCK_ITEM);
+-            entries.add(CHROMA_WHITE_BLOCK_ITEM);
+-            entries.add(new ItemStack(GUN_ITEM));
+-            entries.add(new ItemStack(STRUCTURE_WAND_ITEM));
+-        })
+-        .build();
+-
+-    public static final SoundEvent CLICK = registerSound("click");
+-
+-    private static SoundEvent registerSound(String path)
++    public static Item STRUCTURE_WAND_ITEM;
++    public static BlockItem CHROMA_RED_BLOCK_ITEM;
++    public static BlockItem CHROMA_GREEN_BLOCK_ITEM;
++    public static BlockItem CHROMA_BLUE_BLOCK_ITEM;
++    public static BlockItem CHROMA_CYAN_BLOCK_ITEM;
++    public static BlockItem CHROMA_MAGENTA_BLOCK_ITEM;
++    public static BlockItem CHROMA_YELLOW_BLOCK_ITEM;
++    public static BlockItem CHROMA_BLACK_BLOCK_ITEM;
++    public static BlockItem CHROMA_WHITE_BLOCK_ITEM;
++
++    public static final GameRules.Key<GameRules.BooleanRule> BBS_EDITING_RULE = GameRules.register("bbsEditing", GameRules.Category.MISC, GameRules.BooleanRule.create(true));
++
++    public static BlockEntityType<ModelBlockEntity> MODEL_BLOCK_ENTITY;
++
++    public static ItemGroup ITEM_GROUP;
++
++    public static SoundEvent CLICK;
++
++    public static void registerContent(RegisterEvent event)
+     {
+-        Identifier id = Identifier.of(MOD_ID, path);
++        event.register(RegistryKeys.BLOCK, (helper) ->
++        {
++            MODEL_BLOCK = new ModelBlock(AbstractBlock.Settings.create()
++                .noBlockBreakParticles()
++                .dropsNothing()
++                .noCollision()
++                .nonOpaque()
++                .notSolid()
++                .strength(0F)
++                /* The hitbox comes from the block entity, so the state's shape cache
++                 * must stay off — with it on, the per-block shape would never be asked. */
++                .dynamicBounds()
++                .luminance((state) -> state.get(ModelBlock.LIGHT_LEVEL)));
++            CHROMA_RED_BLOCK = createChromaBlock();
++            CHROMA_GREEN_BLOCK = createChromaBlock();
++            CHROMA_BLUE_BLOCK = createChromaBlock();
++            CHROMA_CYAN_BLOCK = createChromaBlock();
++            CHROMA_MAGENTA_BLOCK = createChromaBlock();
++            CHROMA_YELLOW_BLOCK = createChromaBlock();
++            CHROMA_BLACK_BLOCK = createChromaBlock();
++            CHROMA_WHITE_BLOCK = createChromaBlock();
++
++            helper.register(Identifier.of(MOD_ID, "model"), MODEL_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_red"), CHROMA_RED_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_green"), CHROMA_GREEN_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_blue"), CHROMA_BLUE_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_cyan"), CHROMA_CYAN_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_magenta"), CHROMA_MAGENTA_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_yellow"), CHROMA_YELLOW_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_black"), CHROMA_BLACK_BLOCK);
++            helper.register(Identifier.of(MOD_ID, "chroma_white"), CHROMA_WHITE_BLOCK);
++        });
++
++        event.register(RegistryKeys.ITEM, (helper) ->
++        {
++            MODEL_BLOCK_ITEM = new BlockItem(MODEL_BLOCK, new Item.Settings());
++            GUN_ITEM = new GunItem(new Item.Settings().maxCount(1));
++            STRUCTURE_WAND_ITEM = new Item(new Item.Settings().maxCount(1));
++            CHROMA_RED_BLOCK_ITEM = new BlockItem(CHROMA_RED_BLOCK, new Item.Settings());
++            CHROMA_GREEN_BLOCK_ITEM = new BlockItem(CHROMA_GREEN_BLOCK, new Item.Settings());
++            CHROMA_BLUE_BLOCK_ITEM = new BlockItem(CHROMA_BLUE_BLOCK, new Item.Settings());
++            CHROMA_CYAN_BLOCK_ITEM = new BlockItem(CHROMA_CYAN_BLOCK, new Item.Settings());
++            CHROMA_MAGENTA_BLOCK_ITEM = new BlockItem(CHROMA_MAGENTA_BLOCK, new Item.Settings());
++            CHROMA_YELLOW_BLOCK_ITEM = new BlockItem(CHROMA_YELLOW_BLOCK, new Item.Settings());
++            CHROMA_BLACK_BLOCK_ITEM = new BlockItem(CHROMA_BLACK_BLOCK, new Item.Settings());
++            CHROMA_WHITE_BLOCK_ITEM = new BlockItem(CHROMA_WHITE_BLOCK, new Item.Settings());
++
++            helper.register(Identifier.of(MOD_ID, "model"), MODEL_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "gun"), GUN_ITEM);
++            helper.register(Identifier.of(MOD_ID, "structure_wand"), STRUCTURE_WAND_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_red"), CHROMA_RED_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_green"), CHROMA_GREEN_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_blue"), CHROMA_BLUE_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_cyan"), CHROMA_CYAN_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_magenta"), CHROMA_MAGENTA_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_yellow"), CHROMA_YELLOW_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_black"), CHROMA_BLACK_BLOCK_ITEM);
++            helper.register(Identifier.of(MOD_ID, "chroma_white"), CHROMA_WHITE_BLOCK_ITEM);
++        });
+ 
+-        return Registry.register(Registries.SOUND_EVENT, id, SoundEvent.of(id));
++        event.register(RegistryKeys.ENTITY_TYPE, (helper) ->
++        {
++            /* Tracking ranges as Fabric's builder had them: 256 blocks are 16 chunks */
++            ACTOR_ENTITY = EntityType.Builder.create(ActorEntity::new, SpawnGroup.CREATURE)
++                .dimensions(0.6F, 1.8F)
++                .maxTrackingRange(16)
++                .trackingTickInterval(1)
++                .build(Identifier.of(MOD_ID, "actor").toString());
++            GUN_PROJECTILE_ENTITY = EntityType.Builder.<GunProjectileEntity>create(GunProjectileEntity::new, SpawnGroup.CREATURE)
++                .dimensions(0.25F, 0.25F)
++                .maxTrackingRange(24)
++                .trackingTickInterval(1)
++                .build(Identifier.of(MOD_ID, "gun_projectile").toString());
++
++            helper.register(Identifier.of(MOD_ID, "actor"), ACTOR_ENTITY);
++            helper.register(Identifier.of(MOD_ID, "gun_projectile"), GUN_PROJECTILE_ENTITY);
++        });
++
++        event.register(RegistryKeys.BLOCK_ENTITY_TYPE, (helper) ->
++        {
++            MODEL_BLOCK_ENTITY = BlockEntityType.Builder.create(ModelBlockEntity::new, MODEL_BLOCK).build(null);
++
++            helper.register(Identifier.of(MOD_ID, "model_block_entity"), MODEL_BLOCK_ENTITY);
++        });
++
++        event.register(RegistryKeys.ITEM_GROUP, (helper) ->
++        {
++            ITEM_GROUP = ItemGroup.builder()
++                .icon(() -> createModelBlockStack(Link.assets("textures/icon.png")))
++                .displayName(Text.translatable("itemGroup.bbs.main"))
++                .entries((context, entries) ->
++                {
++                    entries.add(createModelBlockStack(Link.assets("textures/model_block.png")));
++                    entries.add(CHROMA_RED_BLOCK_ITEM);
++                    entries.add(CHROMA_GREEN_BLOCK_ITEM);
++                    entries.add(CHROMA_BLUE_BLOCK_ITEM);
++                    entries.add(CHROMA_CYAN_BLOCK_ITEM);
++                    entries.add(CHROMA_MAGENTA_BLOCK_ITEM);
++                    entries.add(CHROMA_YELLOW_BLOCK_ITEM);
++                    entries.add(CHROMA_BLACK_BLOCK_ITEM);
++                    entries.add(CHROMA_WHITE_BLOCK_ITEM);
++                    entries.add(new ItemStack(GUN_ITEM));
++                    entries.add(new ItemStack(STRUCTURE_WAND_ITEM));
++                })
++                .build();
++
++            helper.register(Identifier.of(MOD_ID, "main"), ITEM_GROUP);
++        });
++
++        event.register(RegistryKeys.SOUND_EVENT, (helper) ->
++        {
++            Identifier id = Identifier.of(MOD_ID, "click");
++
++            CLICK = SoundEvent.of(id);
++            helper.register(id, CLICK);
++        });
+     }
+ 
+     private static File worldFolder;
+@@ -263,7 +328,7 @@ public class BBSMod implements ModInitializer
+ 
+     private static Block createChromaBlock()
+     {
+-        return new Block(FabricBlockSettings.create()
++        return new Block(AbstractBlock.Settings.create()
+             .noBlockBreakParticles()
+             .dropsNothing()
+             .requiresTool()
+@@ -404,13 +469,13 @@ public class BBSMod implements ModInitializer
+     public void onInitialize()
+     {
+         /* Core */
+-        gameFolder = FabricLoader.getInstance().getGameDir().toFile();
++        gameFolder = Platform.getInstance().getGameDir().toFile();
+         assetsFolder = new File(gameFolder, "config/bbs/assets");
+         settingsFolder = new File(gameFolder, "config/bbs/settings");
+ 
+         assetsFolder.mkdirs();
+ 
+-        FabricLoader.getInstance()
++        Platform.getInstance()
+             .getEntrypointContainers("bbs-addon", BBSAddonMod.class)
+             .forEach((container) ->
+             {
+@@ -519,33 +584,8 @@ public class BBSMod implements ModInitializer
+         /* Event listener */
+         registerEvents();
+ 
+-        /* Entities */
+-        FabricDefaultAttributeRegistry.register(ACTOR_ENTITY, ActorEntity.createActorAttributes());
+-
+-        /* Blocks */
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "model"), MODEL_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_red"), CHROMA_RED_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_green"), CHROMA_GREEN_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_blue"), CHROMA_BLUE_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_cyan"), CHROMA_CYAN_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_magenta"), CHROMA_MAGENTA_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_yellow"), CHROMA_YELLOW_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_black"), CHROMA_BLACK_BLOCK);
+-        Registry.register(Registries.BLOCK, Identifier.of(MOD_ID, "chroma_white"), CHROMA_WHITE_BLOCK);
+-
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "model"), MODEL_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "gun"), GUN_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "structure_wand"), STRUCTURE_WAND_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_red"), CHROMA_RED_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_green"), CHROMA_GREEN_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_blue"), CHROMA_BLUE_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_cyan"), CHROMA_CYAN_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_magenta"), CHROMA_MAGENTA_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_yellow"), CHROMA_YELLOW_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_black"), CHROMA_BLACK_BLOCK_ITEM);
+-        Registry.register(Registries.ITEM, Identifier.of(MOD_ID, "chroma_white"), CHROMA_WHITE_BLOCK_ITEM);
+-
+-        Registry.register(Registries.ITEM_GROUP, Identifier.of(MOD_ID, "main"), ITEM_GROUP);
++        /* Blocks, items, entities and the attributes of the actor are registered by NeoForge's
++         * events, see registerContent and BBSNeoForge. */
+ 
+         events.post(new BBSReadyEvent());
+     }
+diff --git a/src/main/java/mchorse/bbs_mod/actions/ActionHandler.java b/src/main/java/mchorse/bbs_mod/actions/ActionHandler.java
+index 72b6e99c1..fa0d3e647 100644
+--- a/src/main/java/mchorse/bbs_mod/actions/ActionHandler.java
++++ b/src/main/java/mchorse/bbs_mod/actions/ActionHandler.java
+@@ -2,8 +2,8 @@ package mchorse.bbs_mod.actions;
+ 
+ import mchorse.bbs_mod.actions.types.blocks.PlaceBlockActionClip;
+ import mchorse.bbs_mod.actions.types.chat.ChatActionClip;
+-import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+-import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
++import mchorse.bbs_mod.platform.PlayerBlockBreakEvents;
++import mchorse.bbs_mod.platform.ServerMessageEvents;
+ import net.minecraft.block.BlockState;
+ import net.minecraft.block.entity.BlockEntity;
+ import net.minecraft.entity.player.PlayerEntity;
+diff --git a/src/main/java/mchorse/bbs_mod/api/BBSApi.java b/src/main/java/mchorse/bbs_mod/api/BBSApi.java
+index ff1e138e7..3846e58b1 100644
+--- a/src/main/java/mchorse/bbs_mod/api/BBSApi.java
++++ b/src/main/java/mchorse/bbs_mod/api/BBSApi.java
+@@ -1,6 +1,6 @@
+ package mchorse.bbs_mod.api;
+ 
+-import net.fabricmc.loader.api.FabricLoader;
++import mchorse.bbs_mod.platform.Platform;
+ 
+ /**
+  * The entry point of BBS's addon API.
+@@ -30,7 +30,7 @@ public final class BBSApi
+      */
+     public static String getModVersion()
+     {
+-        return FabricLoader.getInstance()
++        return Platform.getInstance()
+             .getModContainer("bbs")
+             .map((container) -> container.getMetadata().getVersion().getFriendlyString())
+             .orElse("unknown");
+diff --git a/src/main/java/mchorse/bbs_mod/api/events/ModelBlockEntityUpdateCallback.java b/src/main/java/mchorse/bbs_mod/api/events/ModelBlockEntityUpdateCallback.java
+index 5d55c95e9..422807381 100644
+--- a/src/main/java/mchorse/bbs_mod/api/events/ModelBlockEntityUpdateCallback.java
++++ b/src/main/java/mchorse/bbs_mod/api/events/ModelBlockEntityUpdateCallback.java
+@@ -1,8 +1,8 @@
+ package mchorse.bbs_mod.api.events;
+ 
+ import mchorse.bbs_mod.blocks.entities.ModelBlockEntity;
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ public interface ModelBlockEntityUpdateCallback
+ {
+diff --git a/src/main/java/mchorse/bbs_mod/entity/GunProjectileEntity.java b/src/main/java/mchorse/bbs_mod/entity/GunProjectileEntity.java
+index 0cac805dd..c5b29b027 100644
+--- a/src/main/java/mchorse/bbs_mod/entity/GunProjectileEntity.java
++++ b/src/main/java/mchorse/bbs_mod/entity/GunProjectileEntity.java
+@@ -8,7 +8,7 @@ import mchorse.bbs_mod.forms.forms.Form;
+ import mchorse.bbs_mod.items.GunProperties;
+ import mchorse.bbs_mod.network.ServerNetwork;
+ import mchorse.bbs_mod.utils.MathUtils;
+-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
++import mchorse.bbs_mod.platform.PlayerLookup;
+ import net.minecraft.block.BlockState;
+ import net.minecraft.block.Blocks;
+ import net.minecraft.enchantment.EnchantmentHelper;
+diff --git a/src/main/java/mchorse/bbs_mod/mixin/platform/PlayerManagerChatMixin.java b/src/main/java/mchorse/bbs_mod/mixin/platform/PlayerManagerChatMixin.java
+new file mode 100644
+index 000000000..1dc29bfcb
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/mixin/platform/PlayerManagerChatMixin.java
+@@ -0,0 +1,30 @@
++package mchorse.bbs_mod.mixin.platform;
++
++import mchorse.bbs_mod.platform.ServerMessageEvents;
++import net.minecraft.network.message.MessageType;
++import net.minecraft.network.message.SignedMessage;
++import net.minecraft.server.PlayerManager;
++import net.minecraft.server.network.ServerPlayerEntity;
++import org.jetbrains.annotations.Nullable;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++import java.util.function.Predicate;
++
++/**
++ * {@link ServerMessageEvents#CHAT_MESSAGE}: a player's chat message, once it went out to everyone.
++ */
++@Mixin(PlayerManager.class)
++public class PlayerManagerChatMixin
++{
++    @Inject(method = "broadcast(Lnet/minecraft/network/message/SignedMessage;Ljava/util/function/Predicate;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/network/message/MessageType$Parameters;)V", at = @At("TAIL"))
++    private void bbs$onChatMessage(SignedMessage message, Predicate<ServerPlayerEntity> shouldSendFiltered, @Nullable ServerPlayerEntity sender, MessageType.Parameters params, CallbackInfo info)
++    {
++        if (sender != null)
++        {
++            ServerMessageEvents.CHAT_MESSAGE.invoker().onChatMessage(message, sender, params);
++        }
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/neoforge/BBSNeoForge.java b/src/main/java/mchorse/bbs_mod/neoforge/BBSNeoForge.java
+new file mode 100644
+index 000000000..7b36d203e
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/neoforge/BBSNeoForge.java
+@@ -0,0 +1,33 @@
++package mchorse.bbs_mod.neoforge;
++
++import mchorse.bbs_mod.BBSMod;
++import mchorse.bbs_mod.entity.ActorEntity;
++import mchorse.bbs_mod.platform.NeoForgeBridge;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.IEventBus;
++import net.neoforged.fml.common.Mod;
++import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
++
++/**
++ * The mod as NeoForge sees it. Does what Fabric Loader did with the "main" and "client"
++ * entrypoints of the Fabric branch: the common half starts right away, the client half once the
++ * registries are filled (see {@link BBSNeoForgeClient}).
++ */
++@Mod(BBSMod.MOD_ID)
++public class BBSNeoForge
++{
++    public BBSNeoForge(IEventBus modBus, Dist dist)
++    {
++        NeoForgeBridge.register(modBus);
++
++        modBus.addListener(BBSMod::registerContent);
++        modBus.addListener((EntityAttributeCreationEvent event) -> event.put(BBSMod.ACTOR_ENTITY, ActorEntity.createActorAttributes().build()));
++
++        new BBSMod().onInitialize();
++
++        if (dist.isClient())
++        {
++            BBSNeoForgeClient.register(modBus);
++        }
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/network/PacketCrusher.java b/src/main/java/mchorse/bbs_mod/network/PacketCrusher.java
+index 7fb3669b3..033a010eb 100644
+--- a/src/main/java/mchorse/bbs_mod/network/PacketCrusher.java
++++ b/src/main/java/mchorse/bbs_mod/network/PacketCrusher.java
+@@ -2,7 +2,7 @@ package mchorse.bbs_mod.network;
+ 
+ import mchorse.bbs_mod.data.DataStorageUtils;
+ import mchorse.bbs_mod.data.types.BaseType;
+-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
++import mchorse.bbs_mod.platform.PacketByteBufs;
+ import net.minecraft.entity.player.PlayerEntity;
+ import net.minecraft.network.PacketByteBuf;
+ import net.minecraft.util.Identifier;
+diff --git a/src/main/java/mchorse/bbs_mod/network/ServerNetwork.java b/src/main/java/mchorse/bbs_mod/network/ServerNetwork.java
+index 417f61f40..f5216fed8 100644
+--- a/src/main/java/mchorse/bbs_mod/network/ServerNetwork.java
++++ b/src/main/java/mchorse/bbs_mod/network/ServerNetwork.java
+@@ -29,11 +29,11 @@ import mchorse.bbs_mod.utils.PermissionUtils;
+ import mchorse.bbs_mod.utils.StructureSaver;
+ import mchorse.bbs_mod.utils.clips.Clips;
+ import mchorse.bbs_mod.utils.repos.RepositoryOperation;
+-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+-import net.fabricmc.fabric.api.networking.v1.PacketSender;
+-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
++import mchorse.bbs_mod.platform.PacketByteBufs;
++import mchorse.bbs_mod.platform.PacketSender;
++import mchorse.bbs_mod.platform.PayloadTypeRegistry;
++import mchorse.bbs_mod.platform.PlayerLookup;
++import mchorse.bbs_mod.platform.ServerPlayNetworking;
+ import net.minecraft.network.RegistryByteBuf;
+ import net.minecraft.network.codec.PacketCodec;
+ import net.minecraft.network.packet.CustomPayload;
+diff --git a/src/main/java/mchorse/bbs_mod/network/ServerPacketCrusher.java b/src/main/java/mchorse/bbs_mod/network/ServerPacketCrusher.java
+index 485914020..8661f02b8 100644
+--- a/src/main/java/mchorse/bbs_mod/network/ServerPacketCrusher.java
++++ b/src/main/java/mchorse/bbs_mod/network/ServerPacketCrusher.java
+@@ -1,6 +1,6 @@
+ package mchorse.bbs_mod.network;
+ 
+-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
++import mchorse.bbs_mod.platform.ServerPlayNetworking;
+ import net.minecraft.entity.player.PlayerEntity;
+ import net.minecraft.network.PacketByteBuf;
+ import net.minecraft.server.network.ServerPlayerEntity;
+diff --git a/src/main/java/mchorse/bbs_mod/platform/AttackBlockCallback.java b/src/main/java/mchorse/bbs_mod/platform/AttackBlockCallback.java
+new file mode 100644
+index 000000000..3c24da90d
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/AttackBlockCallback.java
+@@ -0,0 +1,29 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.player.PlayerEntity;
++import net.minecraft.util.ActionResult;
++import net.minecraft.util.Hand;
++import net.minecraft.util.math.BlockPos;
++import net.minecraft.util.math.Direction;
++import net.minecraft.world.World;
++
++@FunctionalInterface
++public interface AttackBlockCallback
++{
++    Event<AttackBlockCallback> EVENT = EventFactory.createArrayBacked(AttackBlockCallback.class, (listeners) -> (player, world, hand, pos, direction) ->
++    {
++        for (AttackBlockCallback event : listeners)
++        {
++            ActionResult result = event.interact(player, world, hand, pos, direction);
++
++            if (result != ActionResult.PASS)
++            {
++                return result;
++            }
++        }
++
++        return ActionResult.PASS;
++    });
++
++    ActionResult interact(PlayerEntity player, World world, Hand hand, BlockPos pos, Direction direction);
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ClientModInitializer.java b/src/main/java/mchorse/bbs_mod/platform/ClientModInitializer.java
+new file mode 100644
+index 000000000..b7cd32eab
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ClientModInitializer.java
+@@ -0,0 +1,7 @@
++package mchorse.bbs_mod.platform;
++
++@FunctionalInterface
++public interface ClientModInitializer
++{
++    void onInitializeClient();
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/CommandRegistrationCallback.java b/src/main/java/mchorse/bbs_mod/platform/CommandRegistrationCallback.java
+new file mode 100644
+index 000000000..0e23475a6
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/CommandRegistrationCallback.java
+@@ -0,0 +1,20 @@
++package mchorse.bbs_mod.platform;
++
++import com.mojang.brigadier.CommandDispatcher;
++import net.minecraft.command.CommandRegistryAccess;
++import net.minecraft.server.command.CommandManager;
++import net.minecraft.server.command.ServerCommandSource;
++
++@FunctionalInterface
++public interface CommandRegistrationCallback
++{
++    Event<CommandRegistrationCallback> EVENT = EventFactory.createArrayBacked(CommandRegistrationCallback.class, (callbacks) -> (dispatcher, registryAccess, environment) ->
++    {
++        for (CommandRegistrationCallback callback : callbacks)
++        {
++            callback.register(dispatcher, registryAccess, environment);
++        }
++    });
++
++    void register(CommandDispatcher<ServerCommandSource> dispatcher, CommandRegistryAccess registryAccess, CommandManager.RegistrationEnvironment environment);
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/EntityTrackingEvents.java b/src/main/java/mchorse/bbs_mod/platform/EntityTrackingEvents.java
+new file mode 100644
+index 000000000..75907a6e3
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/EntityTrackingEvents.java
+@@ -0,0 +1,38 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.Entity;
++import net.minecraft.server.network.ServerPlayerEntity;
++
++public final class EntityTrackingEvents
++{
++    public static final Event<StartTracking> START_TRACKING = EventFactory.createArrayBacked(StartTracking.class, (callbacks) -> (trackedEntity, player) ->
++    {
++        for (StartTracking callback : callbacks)
++        {
++            callback.onStartTracking(trackedEntity, player);
++        }
++    });
++
++    public static final Event<StopTracking> STOP_TRACKING = EventFactory.createArrayBacked(StopTracking.class, (callbacks) -> (trackedEntity, player) ->
++    {
++        for (StopTracking callback : callbacks)
++        {
++            callback.onStopTracking(trackedEntity, player);
++        }
++    });
++
++    private EntityTrackingEvents()
++    {}
++
++    @FunctionalInterface
++    public interface StartTracking
++    {
++        void onStartTracking(Entity trackedEntity, ServerPlayerEntity player);
++    }
++
++    @FunctionalInterface
++    public interface StopTracking
++    {
++        void onStopTracking(Entity trackedEntity, ServerPlayerEntity player);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/Event.java b/src/main/java/mchorse/bbs_mod/platform/Event.java
+new file mode 100644
+index 000000000..408fba304
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/Event.java
+@@ -0,0 +1,16 @@
++package mchorse.bbs_mod.platform;
++
++/**
++ * A list of listeners with a single invoker that calls all of them, as Fabric API's event.
++ */
++public abstract class Event<T>
++{
++    protected volatile T invoker;
++
++    public final T invoker()
++    {
++        return this.invoker;
++    }
++
++    public abstract void register(T listener);
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/EventFactory.java b/src/main/java/mchorse/bbs_mod/platform/EventFactory.java
+new file mode 100644
+index 000000000..9a3244471
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/EventFactory.java
+@@ -0,0 +1,52 @@
++package mchorse.bbs_mod.platform;
++
++import java.lang.reflect.Array;
++import java.util.Arrays;
++import java.util.function.Function;
++
++public final class EventFactory
++{
++    private EventFactory()
++    {}
++
++    public static <T> Event<T> createArrayBacked(Class<? super T> type, Function<T[], T> invokerFactory)
++    {
++        return new ArrayBackedEvent<>(type, invokerFactory);
++    }
++
++    public static <T> Event<T> createArrayBacked(Class<? super T> type, T emptyInvoker, Function<T[], T> invokerFactory)
++    {
++        return new ArrayBackedEvent<>(type, (listeners) -> listeners.length == 0 ? emptyInvoker : invokerFactory.apply(listeners));
++    }
++
++    private static class ArrayBackedEvent<T> extends Event<T>
++    {
++        private final Function<T[], T> invokerFactory;
++        private final Object lock = new Object();
++        private T[] listeners;
++
++        @SuppressWarnings("unchecked")
++        private ArrayBackedEvent(Class<? super T> type, Function<T[], T> invokerFactory)
++        {
++            this.invokerFactory = invokerFactory;
++            this.listeners = (T[]) Array.newInstance(type, 0);
++            this.invoker = invokerFactory.apply(this.listeners);
++        }
++
++        @Override
++        public void register(T listener)
++        {
++            if (listener == null)
++            {
++                throw new NullPointerException("Tried to register a null listener");
++            }
++
++            synchronized (this.lock)
++            {
++                this.listeners = Arrays.copyOf(this.listeners, this.listeners.length + 1);
++                this.listeners[this.listeners.length - 1] = listener;
++                this.invoker = this.invokerFactory.apply(this.listeners);
++            }
++        }
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ModInitializer.java b/src/main/java/mchorse/bbs_mod/platform/ModInitializer.java
+new file mode 100644
+index 000000000..084b3221d
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ModInitializer.java
+@@ -0,0 +1,7 @@
++package mchorse.bbs_mod.platform;
++
++@FunctionalInterface
++public interface ModInitializer
++{
++    void onInitialize();
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/NeoForgeBridge.java b/src/main/java/mchorse/bbs_mod/platform/NeoForgeBridge.java
+new file mode 100644
+index 000000000..17461c7ae
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/NeoForgeBridge.java
+@@ -0,0 +1,198 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.player.PlayerEntity;
++import net.minecraft.network.packet.CustomPayload;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.network.ServerPlayerEntity;
++import net.minecraft.server.world.ServerWorld;
++import net.minecraft.util.ActionResult;
++import net.minecraft.world.World;
++import net.neoforged.bus.api.EventPriority;
++import net.neoforged.bus.api.IEventBus;
++import net.neoforged.neoforge.common.NeoForge;
++import net.neoforged.neoforge.event.RegisterCommandsEvent;
++import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
++import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
++import net.neoforged.neoforge.event.entity.player.PlayerEvent;
++import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
++import net.neoforged.neoforge.event.level.BlockEvent;
++import net.neoforged.neoforge.event.server.ServerStartedEvent;
++import net.neoforged.neoforge.event.server.ServerStartingEvent;
++import net.neoforged.neoforge.event.server.ServerStoppedEvent;
++import net.neoforged.neoforge.event.server.ServerStoppingEvent;
++import net.neoforged.neoforge.event.tick.LevelTickEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
++import net.neoforged.neoforge.network.handling.IPayloadContext;
++import net.neoforged.neoforge.network.registration.PayloadRegistrar;
++
++import java.util.function.BiConsumer;
++
++/**
++ * Posts the NeoForge events of both sides to the stand-in Fabric events of this package.
++ */
++public final class NeoForgeBridge
++{
++    private static final String NETWORK_VERSION = "1";
++
++    /**
++     * Hands a payload from the server to the client's receivers. Set by the client bridge, so this
++     * class never names a client class itself.
++     */
++    private static BiConsumer<CustomPayload, IPayloadContext> clientReceiver = (payload, context) -> {};
++
++    private NeoForgeBridge()
++    {}
++
++    public static void setClientReceiver(BiConsumer<CustomPayload, IPayloadContext> receiver)
++    {
++        clientReceiver = receiver;
++    }
++
++    public static void register(IEventBus modBus)
++    {
++        modBus.addListener(NeoForgeBridge::onRegisterPayloads);
++
++        IEventBus bus = NeoForge.EVENT_BUS;
++
++        bus.addListener((ServerTickEvent.Pre event) -> ServerTickEvents.START_SERVER_TICK.invoker().onStartTick(event.getServer()));
++        bus.addListener((ServerTickEvent.Post event) -> ServerTickEvents.END_SERVER_TICK.invoker().onEndTick(event.getServer()));
++        bus.addListener((LevelTickEvent.Pre event) ->
++        {
++            if (event.getLevel() instanceof ServerWorld world)
++            {
++                ServerTickEvents.START_WORLD_TICK.invoker().onStartTick(world);
++            }
++        });
++        bus.addListener((LevelTickEvent.Post event) ->
++        {
++            if (event.getLevel() instanceof ServerWorld world)
++            {
++                ServerTickEvents.END_WORLD_TICK.invoker().onEndTick(world);
++            }
++        });
++
++        bus.addListener((ServerStartingEvent event) -> ServerLifecycleEvents.SERVER_STARTING.invoker().onServerStarting(event.getServer()));
++        bus.addListener((ServerStartedEvent event) -> ServerLifecycleEvents.SERVER_STARTED.invoker().onServerStarted(event.getServer()));
++        bus.addListener((ServerStoppingEvent event) -> ServerLifecycleEvents.SERVER_STOPPING.invoker().onServerStopping(event.getServer()));
++        bus.addListener((ServerStoppedEvent event) -> ServerLifecycleEvents.SERVER_STOPPED.invoker().onServerStopped(event.getServer()));
++
++        bus.addListener(EventPriority.LOWEST, (EntityJoinLevelEvent event) ->
++        {
++            if (!event.isCanceled() && event.getLevel() instanceof ServerWorld world)
++            {
++                ServerEntityEvents.ENTITY_LOAD.invoker().onLoad(event.getEntity(), world);
++            }
++        });
++        bus.addListener((EntityLeaveLevelEvent event) ->
++        {
++            if (event.getLevel() instanceof ServerWorld world)
++            {
++                ServerEntityEvents.ENTITY_UNLOAD.invoker().onUnload(event.getEntity(), world);
++            }
++        });
++
++        bus.addListener((PlayerEvent.PlayerLoggedInEvent event) ->
++        {
++            if (event.getEntity() instanceof ServerPlayerEntity player)
++            {
++                ServerPlayConnectionEvents.JOIN.invoker().onPlayReady(player.networkHandler, ServerPlayNetworking.getSender(player), player.getServer());
++            }
++        });
++        bus.addListener((PlayerEvent.PlayerLoggedOutEvent event) ->
++        {
++            if (event.getEntity() instanceof ServerPlayerEntity player)
++            {
++                ServerPlayConnectionEvents.DISCONNECT.invoker().onPlayDisconnect(player.networkHandler, player.getServer());
++            }
++        });
++        bus.addListener((PlayerEvent.StartTracking event) ->
++        {
++            if (event.getEntity() instanceof ServerPlayerEntity player)
++            {
++                EntityTrackingEvents.START_TRACKING.invoker().onStartTracking(event.getTarget(), player);
++            }
++        });
++        bus.addListener((PlayerEvent.StopTracking event) ->
++        {
++            if (event.getEntity() instanceof ServerPlayerEntity player)
++            {
++                EntityTrackingEvents.STOP_TRACKING.invoker().onStopTracking(event.getTarget(), player);
++            }
++        });
++
++        bus.addListener(EventPriority.LOWEST, (BlockEvent.BreakEvent event) ->
++        {
++            if (!event.isCanceled() && event.getLevel() instanceof World world)
++            {
++                PlayerBlockBreakEvents.AFTER.invoker().afterBlockBreak(world, event.getPlayer(), event.getPos(), event.getState(), world.getBlockEntity(event.getPos()));
++            }
++        });
++
++        bus.addListener((PlayerInteractEvent.RightClickBlock event) ->
++        {
++            ActionResult result = UseBlockCallback.EVENT.invoker().interact(event.getEntity(), event.getLevel(), event.getHand(), event.getHitVec());
++
++            if (result != ActionResult.PASS)
++            {
++                event.setCanceled(true);
++                event.setCancellationResult(result);
++            }
++        });
++        bus.addListener((PlayerInteractEvent.LeftClickBlock event) ->
++        {
++            if (event.getAction() == PlayerInteractEvent.LeftClickBlock.Action.ABORT)
++            {
++                return;
++            }
++
++            PlayerEntity player = event.getEntity();
++            ActionResult result = AttackBlockCallback.EVENT.invoker().interact(player, event.getLevel(), event.getHand(), event.getPos(), event.getFace());
++
++            if (result != ActionResult.PASS)
++            {
++                event.setCanceled(true);
++            }
++        });
++
++        bus.addListener((RegisterCommandsEvent event) -> CommandRegistrationCallback.EVENT.invoker().register(event.getDispatcher(), event.getBuildContext(), event.getCommandSelection()));
++    }
++
++    private static void onRegisterPayloads(RegisterPayloadHandlersEvent event)
++    {
++        /* Optional, as Fabric's networking is: a client without BBS can still join a server with it,
++         * and the other way around. */
++        PayloadRegistrar registrar = event.registrar(NETWORK_VERSION).optional();
++
++        for (PayloadTypeRegistry.Entry<?> entry : PayloadTypeRegistry.playC2S().getEntries())
++        {
++            registerToServer(registrar, entry);
++        }
++
++        for (PayloadTypeRegistry.Entry<?> entry : PayloadTypeRegistry.playS2C().getEntries())
++        {
++            registerToClient(registrar, entry);
++        }
++    }
++
++    private static <T extends CustomPayload> void registerToServer(PayloadRegistrar registrar, PayloadTypeRegistry.Entry<T> entry)
++    {
++        registrar.playToServer(entry.id(), entry.codec(), (payload, context) ->
++        {
++            ServerPlayNetworking.PlayPayloadHandler<T> handler = ServerPlayNetworking.getReceiver(entry.id());
++
++            if (handler != null && context.player() instanceof ServerPlayerEntity player)
++            {
++                handler.receive(payload, new ServerContext(player.getServer(), player, ServerPlayNetworking.getSender(player)));
++            }
++        });
++    }
++
++    private static <T extends CustomPayload> void registerToClient(PayloadRegistrar registrar, PayloadTypeRegistry.Entry<T> entry)
++    {
++        registrar.playToClient(entry.id(), entry.codec(), (payload, context) -> clientReceiver.accept(payload, context));
++    }
++
++    private record ServerContext(MinecraftServer server, ServerPlayerEntity player, PacketSender responseSender) implements ServerPlayNetworking.Context
++    {}
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/PacketByteBufs.java b/src/main/java/mchorse/bbs_mod/platform/PacketByteBufs.java
+new file mode 100644
+index 000000000..447e3d74d
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/PacketByteBufs.java
+@@ -0,0 +1,15 @@
++package mchorse.bbs_mod.platform;
++
++import io.netty.buffer.Unpooled;
++import net.minecraft.network.PacketByteBuf;
++
++public final class PacketByteBufs
++{
++    private PacketByteBufs()
++    {}
++
++    public static PacketByteBuf create()
++    {
++        return new PacketByteBuf(Unpooled.buffer());
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/PacketSender.java b/src/main/java/mchorse/bbs_mod/platform/PacketSender.java
+new file mode 100644
+index 000000000..cf30f3de8
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/PacketSender.java
+@@ -0,0 +1,11 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.network.packet.CustomPayload;
++
++/**
++ * Sends payloads back over one connection.
++ */
++public interface PacketSender
++{
++    void sendPacket(CustomPayload payload);
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/PayloadTypeRegistry.java b/src/main/java/mchorse/bbs_mod/platform/PayloadTypeRegistry.java
+new file mode 100644
+index 000000000..478aa68b7
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/PayloadTypeRegistry.java
+@@ -0,0 +1,61 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.network.RegistryByteBuf;
++import net.minecraft.network.codec.PacketCodec;
++import net.minecraft.network.packet.CustomPayload;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * Collects the play payload types of both directions. NeoForge asks for them all at once, in
++ * {@code RegisterPayloadHandlersEvent}, where {@link NeoForgeBridge} hands them over together with
++ * the receivers registered through {@link ServerPlayNetworking} and the client's networking.
++ */
++public final class PayloadTypeRegistry
++{
++    private static final PayloadTypeRegistry PLAY_C2S = new PayloadTypeRegistry();
++    private static final PayloadTypeRegistry PLAY_S2C = new PayloadTypeRegistry();
++
++    private final List<Entry<?>> entries = new ArrayList<>();
++
++    private PayloadTypeRegistry()
++    {}
++
++    public static PayloadTypeRegistry playC2S()
++    {
++        return PLAY_C2S;
++    }
++
++    public static PayloadTypeRegistry playS2C()
++    {
++        return PLAY_S2C;
++    }
++
++    public synchronized <T extends CustomPayload> CustomPayload.Type<? super RegistryByteBuf, T> register(CustomPayload.Id<T> id, PacketCodec<? super RegistryByteBuf, T> codec)
++    {
++        for (Entry<?> entry : this.entries)
++        {
++            if (entry.id().equals(id))
++            {
++                throw new IllegalArgumentException("Payload " + id.id() + " is already registered");
++            }
++        }
++
++        this.entries.add(new Entry<>(id, codec));
++
++        @SuppressWarnings("unchecked")
++        PacketCodec<RegistryByteBuf, T> typed = (PacketCodec<RegistryByteBuf, T>) codec;
++
++        return new CustomPayload.Type<>(id, typed);
++    }
++
++    public synchronized List<Entry<?>> getEntries()
++    {
++        return Collections.unmodifiableList(new ArrayList<>(this.entries));
++    }
++
++    public record Entry<T extends CustomPayload>(CustomPayload.Id<T> id, PacketCodec<? super RegistryByteBuf, T> codec)
++    {}
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/Platform.java b/src/main/java/mchorse/bbs_mod/platform/Platform.java
+new file mode 100644
+index 000000000..9b3f59c6d
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/Platform.java
+@@ -0,0 +1,247 @@
++package mchorse.bbs_mod.platform;
++
++import net.neoforged.fml.ModList;
++import net.neoforged.fml.loading.FMLEnvironment;
++import net.neoforged.fml.loading.FMLPaths;
++import net.neoforged.fml.loading.LoadingModList;
++import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
++import net.neoforged.neoforgespi.language.IModInfo;
++import net.neoforged.neoforgespi.locating.IModFile;
++
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.List;
++import java.util.Optional;
++
++/**
++ * What BBS asked of Fabric Loader: folders, installed mods, their versions and the addon
++ * entrypoints. Entrypoints are read from a mod's {@code [modproperties.<id>]} table in
++ * {@code neoforge.mods.toml}, for example {@code "bbs-addon" = "com.example.MyAddon"}.
++ */
++public final class Platform
++{
++    private static final Platform INSTANCE = new Platform();
++
++    public static Platform getInstance()
++    {
++        return INSTANCE;
++    }
++
++    private Platform()
++    {}
++
++    public Path getGameDir()
++    {
++        return FMLPaths.GAMEDIR.get();
++    }
++
++    public Path getConfigDir()
++    {
++        return FMLPaths.CONFIGDIR.get();
++    }
++
++    public boolean isDevelopmentEnvironment()
++    {
++        return !FMLEnvironment.production;
++    }
++
++    public boolean isModLoaded(String id)
++    {
++        ModList list = ModList.get();
++
++        if (list != null)
++        {
++            return list.isLoaded(id);
++        }
++
++        return LoadingModList.get().getModFileById(id) != null;
++    }
++
++    public Optional<ModContainer> getModContainer(String id)
++    {
++        for (IModInfo info : this.getModInfos())
++        {
++            if (info.getModId().equals(id))
++            {
++                return Optional.of(new ModContainer(info));
++            }
++        }
++
++        return Optional.empty();
++    }
++
++    public Collection<ModContainer> getAllMods()
++    {
++        List<ModContainer> containers = new ArrayList<>();
++
++        for (IModInfo info : this.getModInfos())
++        {
++            containers.add(new ModContainer(info));
++        }
++
++        return containers;
++    }
++
++    public <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type)
++    {
++        List<EntrypointContainer<T>> containers = new ArrayList<>();
++
++        for (IModInfo info : this.getModInfos())
++        {
++            Object value = info.getModProperties().get(key);
++
++            if (value == null)
++            {
++                continue;
++            }
++
++            List<String> classes = new ArrayList<>();
++
++            if (value instanceof List<?> list)
++            {
++                for (Object entry : list)
++                {
++                    classes.add(String.valueOf(entry));
++                }
++            }
++            else
++            {
++                classes.add(String.valueOf(value));
++            }
++
++            for (String className : classes)
++            {
++                try
++                {
++                    Class<?> clazz = Class.forName(className, true, Platform.class.getClassLoader());
++                    T entrypoint = type.cast(clazz.getDeclaredConstructor().newInstance());
++
++                    containers.add(new EntrypointContainer<>(entrypoint, new ModContainer(info)));
++                }
++                catch (ReflectiveOperationException | ClassCastException e)
++                {
++                    throw new RuntimeException("Could not create the \"" + key + "\" entrypoint " + className + " of " + info.getModId(), e);
++                }
++            }
++        }
++
++        return containers;
++    }
++
++    /**
++     * The root of the mod file a class was loaded from: the jar in a released game, the merged
++     * class and resource folders in a development one. Null when the class comes from no mod.
++     */
++    public Path getModRoot(Class<?> clazz)
++    {
++        String module = clazz.getModule().getName();
++
++        if (module == null)
++        {
++            return null;
++        }
++
++        for (ModFileInfo fileInfo : LoadingModList.get().getModFiles())
++        {
++            IModFile file = fileInfo.getFile();
++
++            if (module.equals(file.getSecureJar().name()))
++            {
++                return file.getSecureJar().getRootPath();
++            }
++        }
++
++        return null;
++    }
++
++    private List<IModInfo> getModInfos()
++    {
++        ModList list = ModList.get();
++
++        if (list != null)
++        {
++            return list.getMods();
++        }
++
++        return new ArrayList<>(LoadingModList.get().getMods());
++    }
++
++    public static class ModContainer
++    {
++        private final IModInfo info;
++        private final Metadata metadata;
++
++        private ModContainer(IModInfo info)
++        {
++            this.info = info;
++            this.metadata = new Metadata(info);
++        }
++
++        public Metadata getMetadata()
++        {
++            return this.metadata;
++        }
++
++        public IModInfo getModInfo()
++        {
++            return this.info;
++        }
++    }
++
++    public static class Metadata
++    {
++        private final IModInfo info;
++
++        private Metadata(IModInfo info)
++        {
++            this.info = info;
++        }
++
++        public String getId()
++        {
++            return this.info.getModId();
++        }
++
++        public String getName()
++        {
++            return this.info.getDisplayName();
++        }
++
++        public Version getVersion()
++        {
++            return new Version(this.info.getVersion().toString());
++        }
++    }
++
++    public record Version(String getFriendlyString)
++    {
++        @Override
++        public String toString()
++        {
++            return this.getFriendlyString;
++        }
++    }
++
++    public static class EntrypointContainer<T>
++    {
++        private final T entrypoint;
++        private final ModContainer provider;
++
++        private EntrypointContainer(T entrypoint, ModContainer provider)
++        {
++            this.entrypoint = entrypoint;
++            this.provider = provider;
++        }
++
++        public T getEntrypoint()
++        {
++            return this.entrypoint;
++        }
++
++        public ModContainer getProvider()
++        {
++            return this.provider;
++        }
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/PlayerBlockBreakEvents.java b/src/main/java/mchorse/bbs_mod/platform/PlayerBlockBreakEvents.java
+new file mode 100644
+index 000000000..626b62df4
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/PlayerBlockBreakEvents.java
+@@ -0,0 +1,28 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.block.BlockState;
++import net.minecraft.block.entity.BlockEntity;
++import net.minecraft.entity.player.PlayerEntity;
++import net.minecraft.util.math.BlockPos;
++import net.minecraft.world.World;
++import org.jetbrains.annotations.Nullable;
++
++public final class PlayerBlockBreakEvents
++{
++    public static final Event<After> AFTER = EventFactory.createArrayBacked(After.class, (listeners) -> (world, player, pos, state, entity) ->
++    {
++        for (After event : listeners)
++        {
++            event.afterBlockBreak(world, player, pos, state, entity);
++        }
++    });
++
++    private PlayerBlockBreakEvents()
++    {}
++
++    @FunctionalInterface
++    public interface After
++    {
++        void afterBlockBreak(World world, PlayerEntity player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/PlayerLookup.java b/src/main/java/mchorse/bbs_mod/platform/PlayerLookup.java
+new file mode 100644
+index 000000000..c4c351965
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/PlayerLookup.java
+@@ -0,0 +1,51 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.Entity;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.network.PlayerAssociatedNetworkHandler;
++import net.minecraft.server.network.ServerPlayerEntity;
++import net.minecraft.server.world.ServerChunkLoadingManager;
++import net.minecraft.server.world.ServerWorld;
++
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.Collections;
++import java.util.List;
++
++public final class PlayerLookup
++{
++    private PlayerLookup()
++    {}
++
++    public static Collection<ServerPlayerEntity> all(MinecraftServer server)
++    {
++        return Collections.unmodifiableList(server.getPlayerManager().getPlayerList());
++    }
++
++    /**
++     * The players whose clients track the entity, not counting the entity itself.
++     */
++    public static Collection<ServerPlayerEntity> tracking(Entity entity)
++    {
++        if (!(entity.getWorld() instanceof ServerWorld world))
++        {
++            throw new IllegalArgumentException("Only supported on server worlds!");
++        }
++
++        ServerChunkLoadingManager.EntityTracker tracker = world.getChunkManager().chunkLoadingManager.entityTrackers.get(entity.getId());
++
++        if (tracker == null)
++        {
++            return Collections.emptyList();
++        }
++
++        List<ServerPlayerEntity> players = new ArrayList<>();
++
++        for (PlayerAssociatedNetworkHandler handler : tracker.listeners)
++        {
++            players.add(handler.getPlayer());
++        }
++
++        return players;
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ResourceManagerHelper.java b/src/main/java/mchorse/bbs_mod/platform/ResourceManagerHelper.java
+new file mode 100644
+index 000000000..c97a4f238
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ResourceManagerHelper.java
+@@ -0,0 +1,48 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.resource.ResourceType;
++import net.minecraft.resource.SynchronousResourceReloader;
++import net.minecraft.util.Identifier;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * Reload listeners of the client resources. NeoForge takes them in
++ * {@code RegisterClientReloadListenersEvent}, which the client bridge answers with this list.
++ */
++public final class ResourceManagerHelper
++{
++    private static final ResourceManagerHelper CLIENT = new ResourceManagerHelper();
++
++    private final List<SynchronousResourceReloader> listeners = new ArrayList<>();
++
++    private ResourceManagerHelper()
++    {}
++
++    public static ResourceManagerHelper get(ResourceType type)
++    {
++        if (type != ResourceType.CLIENT_RESOURCES)
++        {
++            throw new UnsupportedOperationException("Only client resource reload listeners are supported");
++        }
++
++        return CLIENT;
++    }
++
++    public synchronized void registerReloadListener(SimpleSynchronousResourceReloadListener listener)
++    {
++        this.listeners.add(listener);
++    }
++
++    public synchronized List<SynchronousResourceReloader> getListeners()
++    {
++        return Collections.unmodifiableList(new ArrayList<>(this.listeners));
++    }
++
++    public interface SimpleSynchronousResourceReloadListener extends SynchronousResourceReloader
++    {
++        Identifier getFabricId();
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerEntityEvents.java b/src/main/java/mchorse/bbs_mod/platform/ServerEntityEvents.java
+new file mode 100644
+index 000000000..5dd0f0380
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerEntityEvents.java
+@@ -0,0 +1,38 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.Entity;
++import net.minecraft.server.world.ServerWorld;
++
++public final class ServerEntityEvents
++{
++    public static final Event<Load> ENTITY_LOAD = EventFactory.createArrayBacked(Load.class, (callbacks) -> (entity, world) ->
++    {
++        for (Load callback : callbacks)
++        {
++            callback.onLoad(entity, world);
++        }
++    });
++
++    public static final Event<Unload> ENTITY_UNLOAD = EventFactory.createArrayBacked(Unload.class, (callbacks) -> (entity, world) ->
++    {
++        for (Unload callback : callbacks)
++        {
++            callback.onUnload(entity, world);
++        }
++    });
++
++    private ServerEntityEvents()
++    {}
++
++    @FunctionalInterface
++    public interface Load
++    {
++        void onLoad(Entity entity, ServerWorld world);
++    }
++
++    @FunctionalInterface
++    public interface Unload
++    {
++        void onUnload(Entity entity, ServerWorld world);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerLifecycleEvents.java b/src/main/java/mchorse/bbs_mod/platform/ServerLifecycleEvents.java
+new file mode 100644
+index 000000000..3f080f21e
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerLifecycleEvents.java
+@@ -0,0 +1,65 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.server.MinecraftServer;
++
++public final class ServerLifecycleEvents
++{
++    public static final Event<ServerStarting> SERVER_STARTING = EventFactory.createArrayBacked(ServerStarting.class, (callbacks) -> (server) ->
++    {
++        for (ServerStarting callback : callbacks)
++        {
++            callback.onServerStarting(server);
++        }
++    });
++
++    public static final Event<ServerStarted> SERVER_STARTED = EventFactory.createArrayBacked(ServerStarted.class, (callbacks) -> (server) ->
++    {
++        for (ServerStarted callback : callbacks)
++        {
++            callback.onServerStarted(server);
++        }
++    });
++
++    public static final Event<ServerStopping> SERVER_STOPPING = EventFactory.createArrayBacked(ServerStopping.class, (callbacks) -> (server) ->
++    {
++        for (ServerStopping callback : callbacks)
++        {
++            callback.onServerStopping(server);
++        }
++    });
++
++    public static final Event<ServerStopped> SERVER_STOPPED = EventFactory.createArrayBacked(ServerStopped.class, (callbacks) -> (server) ->
++    {
++        for (ServerStopped callback : callbacks)
++        {
++            callback.onServerStopped(server);
++        }
++    });
++
++    private ServerLifecycleEvents()
++    {}
++
++    @FunctionalInterface
++    public interface ServerStarting
++    {
++        void onServerStarting(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface ServerStarted
++    {
++        void onServerStarted(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface ServerStopping
++    {
++        void onServerStopping(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface ServerStopped
++    {
++        void onServerStopped(MinecraftServer server);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerMessageEvents.java b/src/main/java/mchorse/bbs_mod/platform/ServerMessageEvents.java
+new file mode 100644
+index 000000000..fba88fd2b
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerMessageEvents.java
+@@ -0,0 +1,25 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.network.message.MessageType;
++import net.minecraft.network.message.SignedMessage;
++import net.minecraft.server.network.ServerPlayerEntity;
++
++public final class ServerMessageEvents
++{
++    public static final Event<ChatMessage> CHAT_MESSAGE = EventFactory.createArrayBacked(ChatMessage.class, (handlers) -> (message, sender, params) ->
++    {
++        for (ChatMessage handler : handlers)
++        {
++            handler.onChatMessage(message, sender, params);
++        }
++    });
++
++    private ServerMessageEvents()
++    {}
++
++    @FunctionalInterface
++    public interface ChatMessage
++    {
++        void onChatMessage(SignedMessage message, ServerPlayerEntity sender, MessageType.Parameters params);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerPlayConnectionEvents.java b/src/main/java/mchorse/bbs_mod/platform/ServerPlayConnectionEvents.java
+new file mode 100644
+index 000000000..f4878dd10
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerPlayConnectionEvents.java
+@@ -0,0 +1,38 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.network.ServerPlayNetworkHandler;
++
++public final class ServerPlayConnectionEvents
++{
++    public static final Event<Join> JOIN = EventFactory.createArrayBacked(Join.class, (callbacks) -> (handler, sender, server) ->
++    {
++        for (Join callback : callbacks)
++        {
++            callback.onPlayReady(handler, sender, server);
++        }
++    });
++
++    public static final Event<Disconnect> DISCONNECT = EventFactory.createArrayBacked(Disconnect.class, (callbacks) -> (handler, server) ->
++    {
++        for (Disconnect callback : callbacks)
++        {
++            callback.onPlayDisconnect(handler, server);
++        }
++    });
++
++    private ServerPlayConnectionEvents()
++    {}
++
++    @FunctionalInterface
++    public interface Join
++    {
++        void onPlayReady(ServerPlayNetworkHandler handler, PacketSender sender, MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface Disconnect
++    {
++        void onPlayDisconnect(ServerPlayNetworkHandler handler, MinecraftServer server);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerPlayNetworking.java b/src/main/java/mchorse/bbs_mod/platform/ServerPlayNetworking.java
+new file mode 100644
+index 000000000..eba9ce629
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerPlayNetworking.java
+@@ -0,0 +1,66 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.network.packet.CustomPayload;
++import net.minecraft.network.packet.s2c.common.CustomPayloadS2CPacket;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.network.ServerPlayerEntity;
++
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++
++public final class ServerPlayNetworking
++{
++    private static final Map<CustomPayload.Id<?>, PlayPayloadHandler<?>> HANDLERS = new ConcurrentHashMap<>();
++
++    private ServerPlayNetworking()
++    {}
++
++    public static <T extends CustomPayload> boolean registerGlobalReceiver(CustomPayload.Id<T> type, PlayPayloadHandler<T> handler)
++    {
++        return HANDLERS.putIfAbsent(type, handler) == null;
++    }
++
++    @SuppressWarnings("unchecked")
++    public static <T extends CustomPayload> PlayPayloadHandler<T> getReceiver(CustomPayload.Id<T> type)
++    {
++        return (PlayPayloadHandler<T>) HANDLERS.get(type);
++    }
++
++    public static boolean canSend(ServerPlayerEntity player, CustomPayload.Id<?> type)
++    {
++        return player.networkHandler != null && player.networkHandler.hasChannel(type);
++    }
++
++    /**
++     * Sends a payload to a player, unless the player's client doesn't know it (a client
++     * without BBS on a server with it): Fabric drops those on the client, NeoForge refuses to
++     * send them, so they are skipped here.
++     */
++    public static void send(ServerPlayerEntity player, CustomPayload payload)
++    {
++        if (canSend(player, payload.getId()))
++        {
++            player.networkHandler.send(new CustomPayloadS2CPacket(payload));
++        }
++    }
++
++    public static PacketSender getSender(ServerPlayerEntity player)
++    {
++        return (payload) -> send(player, payload);
++    }
++
++    @FunctionalInterface
++    public interface PlayPayloadHandler<T extends CustomPayload>
++    {
++        void receive(T payload, Context context);
++    }
++
++    public interface Context
++    {
++        MinecraftServer server();
++
++        ServerPlayerEntity player();
++
++        PacketSender responseSender();
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/ServerTickEvents.java b/src/main/java/mchorse/bbs_mod/platform/ServerTickEvents.java
+new file mode 100644
+index 000000000..78392aa05
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/ServerTickEvents.java
+@@ -0,0 +1,66 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.world.ServerWorld;
++
++public final class ServerTickEvents
++{
++    public static final Event<StartTick> START_SERVER_TICK = EventFactory.createArrayBacked(StartTick.class, (callbacks) -> (server) ->
++    {
++        for (StartTick callback : callbacks)
++        {
++            callback.onStartTick(server);
++        }
++    });
++
++    public static final Event<EndTick> END_SERVER_TICK = EventFactory.createArrayBacked(EndTick.class, (callbacks) -> (server) ->
++    {
++        for (EndTick callback : callbacks)
++        {
++            callback.onEndTick(server);
++        }
++    });
++
++    public static final Event<StartWorldTick> START_WORLD_TICK = EventFactory.createArrayBacked(StartWorldTick.class, (callbacks) -> (world) ->
++    {
++        for (StartWorldTick callback : callbacks)
++        {
++            callback.onStartTick(world);
++        }
++    });
++
++    public static final Event<EndWorldTick> END_WORLD_TICK = EventFactory.createArrayBacked(EndWorldTick.class, (callbacks) -> (world) ->
++    {
++        for (EndWorldTick callback : callbacks)
++        {
++            callback.onEndTick(world);
++        }
++    });
++
++    private ServerTickEvents()
++    {}
++
++    @FunctionalInterface
++    public interface StartTick
++    {
++        void onStartTick(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface EndTick
++    {
++        void onEndTick(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface StartWorldTick
++    {
++        void onStartTick(ServerWorld world);
++    }
++
++    @FunctionalInterface
++    public interface EndWorldTick
++    {
++        void onEndTick(ServerWorld world);
++    }
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/UseBlockCallback.java b/src/main/java/mchorse/bbs_mod/platform/UseBlockCallback.java
+new file mode 100644
+index 000000000..5c23f0aa3
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/UseBlockCallback.java
+@@ -0,0 +1,28 @@
++package mchorse.bbs_mod.platform;
++
++import net.minecraft.entity.player.PlayerEntity;
++import net.minecraft.util.ActionResult;
++import net.minecraft.util.Hand;
++import net.minecraft.util.hit.BlockHitResult;
++import net.minecraft.world.World;
++
++@FunctionalInterface
++public interface UseBlockCallback
++{
++    Event<UseBlockCallback> EVENT = EventFactory.createArrayBacked(UseBlockCallback.class, (listeners) -> (player, world, hand, hitResult) ->
++    {
++        for (UseBlockCallback event : listeners)
++        {
++            ActionResult result = event.interact(player, world, hand, hitResult);
++
++            if (result != ActionResult.PASS)
++            {
++                return result;
++            }
++        }
++
++        return ActionResult.PASS;
++    });
++
++    ActionResult interact(PlayerEntity player, World world, Hand hand, BlockHitResult hitResult);
++}
+diff --git a/src/main/java/mchorse/bbs_mod/platform/package-info.java b/src/main/java/mchorse/bbs_mod/platform/package-info.java
+new file mode 100644
+index 000000000..ad75b7163
+--- /dev/null
++++ b/src/main/java/mchorse/bbs_mod/platform/package-info.java
+@@ -0,0 +1,7 @@
++/**
++ * The NeoForge side of the platform: small stand-ins for the parts of Fabric Loader and Fabric API
++ * that BBS uses, with the same names and signatures. The rest of the code keeps calling them as it
++ * does on the Fabric branch, and only its imports point here. The NeoForge events behind them are
++ * wired in {@link mchorse.bbs_mod.platform.NeoForgeBridge}.
++ */
++package mchorse.bbs_mod.platform;
+diff --git a/src/main/java/mchorse/bbs_mod/resources/packs/InternalAssetsSourcePack.java b/src/main/java/mchorse/bbs_mod/resources/packs/InternalAssetsSourcePack.java
+index 90daed90a..cc36eacb4 100644
+--- a/src/main/java/mchorse/bbs_mod/resources/packs/InternalAssetsSourcePack.java
++++ b/src/main/java/mchorse/bbs_mod/resources/packs/InternalAssetsSourcePack.java
+@@ -4,8 +4,8 @@ import mchorse.bbs_mod.BBSMod;
+ import mchorse.bbs_mod.resources.ISourcePack;
+ import mchorse.bbs_mod.resources.Link;
+ import mchorse.bbs_mod.utils.DataPath;
+-import net.fabricmc.loader.api.FabricLoader;
+-import net.fabricmc.loader.api.ModContainer;
++import mchorse.bbs_mod.platform.Platform;
++import mchorse.bbs_mod.platform.Platform.ModContainer;
+ 
+ import java.io.File;
+ import java.io.IOException;
+@@ -18,6 +18,9 @@ import java.util.Enumeration;
+ import java.util.List;
+ import java.util.zip.ZipEntry;
+ import java.util.zip.ZipFile;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.stream.Stream;
+ 
+ public class InternalAssetsSourcePack implements ISourcePack
+ {
+@@ -83,6 +86,17 @@ public class InternalAssetsSourcePack implements ISourcePack
+     @Override
+     public void getLinksFromPath(Collection<Link> links, Link link, boolean recursive)
+     {
++        /* NeoForge serves every mod file, a jar or the development folders, as one file system,
++         * so it is listed the way the jar is */
++        Path root = Platform.getInstance().getModRoot(this.clazz);
++
++        if (root != null)
++        {
++            this.getLinksFromModRoot(root, link, links, recursive);
++
++            return;
++        }
++
+         if (isForge)
+         {
+             this.stupidWorkaround(links, link, recursive);
+@@ -121,7 +135,7 @@ public class InternalAssetsSourcePack implements ISourcePack
+          * but whatever for now... */
+         String version = "";
+ 
+-        for (ModContainer allMod : FabricLoader.getInstance().getAllMods())
++        for (ModContainer allMod : Platform.getInstance().getAllMods())
+         {
+             if (allMod.getMetadata().getId().equals(BBSMod.MOD_ID))
+             {
+@@ -136,7 +150,7 @@ public class InternalAssetsSourcePack implements ISourcePack
+             return;
+         }
+ 
+-        File mods = new File(FabricLoader.getInstance().getGameDir().toFile(), "mods");
++        File mods = new File(Platform.getInstance().getGameDir().toFile(), "mods");
+ 
+         if (mods.isDirectory())
+         {
+@@ -176,7 +190,7 @@ public class InternalAssetsSourcePack implements ISourcePack
+         /* In development environment, the assets are separate from classes, and for this
+          * reason for the files to be found, I have to use this ugly workaround. Also, I
+          * don't think it works outside of IntelliJ, so RIP... */
+-        if (FabricLoader.getInstance().isDevelopmentEnvironment())
++        if (Platform.getInstance().isDevelopmentEnvironment())
+         {
+             File resources = new File(file.getParentFile().getParentFile().getParentFile(), "resources/client/");
+ 
+@@ -231,6 +245,33 @@ public class InternalAssetsSourcePack implements ISourcePack
+         this.handleLinksFromZipFile(link, links, recursive);
+     }
+ 
++    private synchronized void getLinksFromModRoot(Path root, Link link, Collection<Link> links, boolean recursive)
++    {
++        if (this.zipCache.isEmpty())
++        {
++            Path assets = root.resolve(this.internalPrefix);
++
++            if (Files.isDirectory(assets))
++            {
++                try (Stream<Path> paths = Files.walk(assets))
++                {
++                    paths.forEach((path) ->
++                    {
++                        String name = root.relativize(path).toString().replace('\\', '/');
++
++                        this.zipCache.add(Files.isDirectory(path) ? name + "/" : name);
++                    });
++                }
++                catch (IOException e)
++                {
++                    e.printStackTrace();
++                }
++            }
++        }
++
++        this.handleLinksFromZipFile(link, links, recursive);
++    }
++
+     private void handleLinksFromZipFile(Link link, Collection<Link> links, boolean recursive)
+     {
+         DataPath assetsPath = new DataPath(this.internalPrefix + "/");
+diff --git a/src/main/java/mchorse/bbs_mod/resources/packs/URLTextureErrorCallback.java b/src/main/java/mchorse/bbs_mod/resources/packs/URLTextureErrorCallback.java
+index 2d1d5b26f..137854d9a 100644
+--- a/src/main/java/mchorse/bbs_mod/resources/packs/URLTextureErrorCallback.java
++++ b/src/main/java/mchorse/bbs_mod/resources/packs/URLTextureErrorCallback.java
+@@ -1,7 +1,7 @@
+ package mchorse.bbs_mod.resources.packs;
+ 
+-import net.fabricmc.fabric.api.event.Event;
+-import net.fabricmc.fabric.api.event.EventFactory;
++import mchorse.bbs_mod.platform.Event;
++import mchorse.bbs_mod.platform.EventFactory;
+ 
+ public interface URLTextureErrorCallback
+ {
+diff --git a/src/main/resources/META-INF/neoforge.mods.toml b/src/main/resources/META-INF/neoforge.mods.toml
+new file mode 100644
+index 000000000..3b76529d0
+--- /dev/null
++++ b/src/main/resources/META-INF/neoforge.mods.toml
+@@ -0,0 +1,34 @@
++modLoader = "javafml"
++loaderVersion = "[4,)"
++license = "MIT"
++issueTrackerURL = "https://github.com/Wemppy4/bbs-fs/issues"
++
++[[mods]]
++modId = "bbs"
++version = "${version}"
++displayName = "BBS FS mod"
++authors = "McHorse, Wemppy"
++credits = "Chryfi (tracker clip), FunkyFight (minor features and bug fixes), ElGatoPro300 (bug fixes), McMiro (Arabic translations), Chunk7 (Chinese translations), CheesyKirah (German translations), aoa (Korean translations), Nioum (French translations), csabee (Hungarian translations), Nikashi33 (Indonesian translations), Legoego19 (Polish translations), Fanyel (Portuguese translations), El_Redstoniano (Spanish translations), Sam Su~ (Thai translations), Rüyaperest (Turkish translations), Kirkus (Ukrainian translations), Eleeter (Urdu translations), Diobede (Vietnamese translations)"
++displayURL = "https://www.patreon.com/McHorse"
++logoFile = "assets/bbs/icon.png"
++description = '''A new generation of video production mod'''
++
++[[mixins]]
++config = "bbs.mixins.json"
++
++[[mixins]]
++config = "bbs.client.mixins.json"
++
++[[dependencies.bbs]]
++modId = "neoforge"
++type = "required"
++versionRange = "[21.1.0,)"
++ordering = "NONE"
++side = "BOTH"
++
++[[dependencies.bbs]]
++modId = "minecraft"
++type = "required"
++versionRange = "[1.21.1,1.21.2)"
++ordering = "NONE"
++side = "BOTH"
+diff --git a/src/main/resources/bbs.accesswidener b/src/main/resources/bbs.accesswidener
+index 9700686b6..4a8db95f0 100644
+--- a/src/main/resources/bbs.accesswidener
++++ b/src/main/resources/bbs.accesswidener
+@@ -27,3 +27,10 @@ accessible method net/minecraft/entity/LivingEntity setLivingFlag (IZ)V
+ # own method, and an actor is not a player - it sets the two fields by hand
+ accessible field net/minecraft/entity/LivingEntity riptideTicks I
+ 
++
++# PlayerLookup.tracking(): the players an entity is sent to are only listed in its tracker
++accessible field net/minecraft/server/world/ServerChunkLoadingManager entityTrackers Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
++accessible class net/minecraft/server/world/ServerChunkLoadingManager$EntityTracker
++accessible field net/minecraft/server/world/ServerChunkLoadingManager$EntityTracker listeners Ljava/util/Set;
++accessible field net/minecraft/client/option/KeyBinding boundKey Lnet/minecraft/client/util/InputUtil$Key;
++accessible field net/minecraft/server/command/CommandManager$RegistrationEnvironment dedicated Z
+diff --git a/src/main/resources/bbs.mixins.json b/src/main/resources/bbs.mixins.json
+index 528fe334c..6c23d5ec7 100644
+--- a/src/main/resources/bbs.mixins.json
++++ b/src/main/resources/bbs.mixins.json
+@@ -15,9 +15,10 @@
+         "LimbAnimatorAccessor",
+         "LevelPropertiesAccessor",
+         "EntityInvoker",
+-        "LivingEntityRollAccessor"
++        "LivingEntityRollAccessor",
++        "platform.PlayerManagerChatMixin"
+     ],
+     "injectors": {
+         "defaultRequire": 1
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/resources/fabric.mod.json b/src/main/resources/fabric.mod.json
+deleted file mode 100644
+index 466b95940..000000000
+--- a/src/main/resources/fabric.mod.json
++++ /dev/null
+@@ -1,59 +0,0 @@
+-{
+-    "schemaVersion": 1,
+-    "id": "bbs",
+-    "version": "${version}",
+-    "name": "BBS FS mod",
+-    "description": "A new generation of video production mod",
+-    "authors": [
+-        "McHorse",
+-        "Wemppy"
+-    ],
+-    "contributors": [
+-        "Chryfi (tracker clip)",
+-        "FunkyFight (minor features and bug fixes)",
+-        "ElGatoPro300 (bug fixes)",
+-        "McMiro (Arabic translations)",
+-        "Chunk7 (Chinese translations)",
+-        "CheesyKirah (German translations)",
+-        "aoa (Korean translations)",
+-        "Nioum (French translations)",
+-        "csabee (Hungarian translations)",
+-        "Nikashi33 (Indonesian translations)",
+-        "Legoego19 (Polish translations)",
+-        "Fanyel (Portuguese translations)",
+-        "El_Redstoniano (Spanish translations)",
+-        "Sam Su~ (Thai translations)",
+-        "Rüyaperest (Turkish translations)",
+-        "Kirkus (Ukrainian translations)",
+-        "Eleeter (Urdu translations)",
+-        "Diobede (Vietnamese translations)"
+-    ],
+-    "contact": {
+-        "homepage": "https://www.patreon.com/McHorse"
+-    },
+-    "license": "MIT",
+-    "icon": "assets/bbs/icon.png",
+-    "environment": "*",
+-    "entrypoints": {
+-        "main": [
+-            "mchorse.bbs_mod.BBSMod"
+-        ],
+-        "client": [
+-            "mchorse.bbs_mod.BBSModClient"
+-        ]
+-    },
+-    "mixins": [
+-        "bbs.mixins.json",
+-        {
+-            "config": "bbs.client.mixins.json",
+-            "environment": "client"
+-        }
+-    ],
+-    "accessWidener": "bbs.accesswidener",
+-    "depends": {
+-        "fabricloader": ">=0.16.14",
+-        "minecraft": "~1.21.1",
+-        "java": ">=21",
+-        "fabric-api": "*"
+-    }
+-}
+\ No newline at end of file

@@ -6,6 +6,7 @@ logs/
 dist/
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
+!neoforge/gradle/wrapper/gradle-wrapper.jar
 
 # Local tools and OS files
 graphify-out/

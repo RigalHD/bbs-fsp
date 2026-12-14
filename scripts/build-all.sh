@@ -3,7 +3,9 @@
 # into dist/. Each target is also compiled against the other BBS releases of its series, so an
 # API difference between, say, 2.6 and 2.6.1 fails the build instead of a player's game.
 #
-# Usage: scripts/build-all.sh [target...]    (default: every file in targets/)
+# The NeoForge 1.21.1 jar is built by the separate Gradle build in neoforge/ (target "neoforge").
+#
+# Usage: scripts/build-all.sh [target...]    (default: every file in targets/, then neoforge)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,6 +18,8 @@ if [ ${#targets[@]} -eq 0 ]; then
     for file in targets/*.properties; do
         targets+=("$(basename "$file" .properties)")
     done
+
+    targets+=("neoforge")
 fi
 
 # Extra BBS builds of the same series every target must also compile against.
@@ -34,6 +38,11 @@ mkdir -p dist
 
 for target in "${targets[@]}"; do
     echo "== $target"
+
+    if [ "$target" = "neoforge" ]; then
+        (cd neoforge && ./gradlew --console=plain -q collectJar)
+        continue
+    fi
     ./gradlew --console=plain -q -Ptarget="$target" checkCanvas collectJar
 
     for build in $(compat_builds "$target"); do

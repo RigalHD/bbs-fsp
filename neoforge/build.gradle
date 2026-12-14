@@ -1,0 +1,191 @@
+/* The NeoForge 1.21.1 build of BBS FSP, for the NeoForge build of BBS FS 2.7 (scripts/prepare-bbs.sh
+ * 2.7-1.21.1-neoforge). It compiles the very same sources as the Fabric 1.21.1 target: the few
+ * Fabric API classes the addon uses have twins with the same names and signatures in the NeoForge
+ * build of BBS FS (mchorse.bbs_mod.platform), and the sources are copied with those imports swapped.
+ *
+ *   cd neoforge && ./gradlew remapJar      build/libs/bbs-fsp-<version>+bbs2.7-1.21.1-neoforge.jar
+ *   cd neoforge && ./gradlew runDevtest    the in-game checks of the 1.21.1 target, on NeoForge
+ */
+plugins {
+    id 'dev.architectury.loom' version '1.17.495'
+}
+
+def root = file('..')
+def rootProperties = new Properties()
+file('../gradle.properties').withInputStream { rootProperties.load(it) }
+
+def minecraftVersion = '1.21.1'
+def bbsBuild = '2.7-1.21.1-neoforge'
+def bbsJar = file(project.findProperty('bbs_jar') ?: "${root}/../bbs-fs-builds/${bbsBuild}/build/libs/bbs-${bbsBuild}.jar")
+
+if (!bbsJar.exists())
+{
+    throw new GradleException("BBS FS NeoForge jar not found: ${bbsJar}. Run scripts/prepare-bbs.sh ${bbsBuild} first or pass -Pbbs_jar=<path>.")
+}
+
+version = "${rootProperties.mod_version}+bbs2.7-${minecraftVersion}-neoforge"
+group = rootProperties.maven_group
+
+base {
+    archivesName = rootProperties.archives_base_name
+}
+
+repositories {
+    maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+    maven { name = 'Architectury'; url = 'https://maven.architectury.dev/' }
+    maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases/' }
+    mavenCentral()
+}
+
+/* Fabric API class -> its twin in the NeoForge build of BBS FS. */
+def platformClasses = [
+    'net.fabricmc.api.ClientModInitializer': 'mchorse.bbs_mod.platform.ClientModInitializer',
+    'net.fabricmc.api.ModInitializer': 'mchorse.bbs_mod.platform.ModInitializer',
+    'net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents': 'mchorse.bbs_mod.platform.client.ClientTickEvents',
+    'net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents': 'mchorse.bbs_mod.platform.client.ClientLifecycleEvents',
+    'net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents': 'mchorse.bbs_mod.platform.client.ClientPlayConnectionEvents',
+    'net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents': 'mchorse.bbs_mod.platform.client.WorldRenderEvents',
+    'net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext': 'mchorse.bbs_mod.platform.client.WorldRenderContext',
+    'net.fabricmc.loader.api.FabricLoader': 'mchorse.bbs_mod.platform.Platform'
+]
+
+def swapPlatform = { String line ->
+    platformClasses.each { from, to -> line = line.replace(from, to) }
+
+    return line.replace('FabricLoader.getInstance()', 'Platform.getInstance()')
+}
+
+def prepareSources = { String name, List<String> dirs ->
+    tasks.register(name, Sync) {
+        into layout.buildDirectory.dir("generated/${name}")
+        dirs.each { from("${root}/${it}") }
+        include '**/*.java'
+        filter { String line -> swapPlatform(line) }
+        filteringCharset = 'UTF-8'
+
+        doLast {
+            def leftovers = fileTree(destinationDir).filter { it.text.contains('net.fabricmc') }
+
+            if (!leftovers.isEmpty())
+            {
+                throw new GradleException("Fabric API classes without a NeoForge twin in: ${leftovers.files*.name.join(', ')}")
+            }
+        }
+    }
+}
+
+prepareSources('neoforgeSources', ['src/main/java', 'src/client/java', 'src/mc1211/client/java', 'src/neoforge/java'])
+prepareSources('neoforgeDevtestSources', ['src/mc1211/devtest/java', 'src/neoforge/devtest/java'])
+
+sourceSets {
+    main {
+        java.srcDirs = [tasks.named('neoforgeSources')]
+        resources.srcDirs = ["${root}/src/main/resources", "${root}/src/neoforge/resources"]
+        resources.exclude 'fabric.mod.json'
+    }
+
+    devtest {
+        java.srcDirs = [tasks.named('neoforgeDevtestSources')]
+        resources.srcDirs = ["${root}/src/mc1211/devtest/resources", "${root}/src/neoforge/devtest/resources"]
+        resources.exclude 'fabric.mod.json'
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+    }
+}
+
+loom {
+    neoForge {
+    }
+
+    /* NeoForge runs on Mojang names: mixin targets are remapped straight in the classes. */
+    mixin {
+        useLegacyMixinAp = false
+    }
+
+    mods {
+        'bbs_fsp' {
+            sourceSet sourceSets.main
+        }
+
+        'bbs_fsp_devtest' {
+            sourceSet sourceSets.devtest
+        }
+    }
+
+    runs {
+        client {
+            client()
+            runDir 'build/run/client'
+            programArgs '--username', 'BBSDev'
+        }
+
+        devtest {
+            client()
+            name 'BBS FSP in-game checks (NeoForge)'
+            source sourceSets.devtest
+            runDir 'build/run/devtest'
+            vmArg '-Dbbs_fsp.devtest=true'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    mappings loom.layered {
+        it.mappings("net.fabricmc:yarn:${project.yarn_mappings}:v2")
+        it.mappings("dev.architectury:yarn-mappings-patch-neoforge:${project.yarn_mappings_patch}")
+    }
+    neoForge "net.neoforged:neoforge:${project.neoforge_version}"
+    modImplementation files(bbsJar)
+}
+
+processResources {
+    def properties = [
+        version: project.version,
+        mixin_java: 'JAVA_21'
+    ]
+
+    inputs.properties properties
+
+    filesMatching(['META-INF/neoforge.mods.toml', '*.mixins.json']) {
+        expand properties
+    }
+}
+
+processDevtestResources {
+    def properties = [mixin_java: 'JAVA_21']
+
+    inputs.properties properties
+
+    filesMatching('*.mixins.json') {
+        expand properties
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = 'UTF-8'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+remapJar {
+    manifest {
+        attributes('Fabric-Loom-Mixin-Remap-Type': 'static')
+    }
+}
+
+jar {
+    from("${root}/LICENSE") {
+        rename { "${it}_${base.archivesName.get()}" }
+    }
+}
+
+tasks.register('collectJar', Copy) {
+    dependsOn 'remapJar'
+    from remapJar.archiveFile
+    into file('../dist')
+}
