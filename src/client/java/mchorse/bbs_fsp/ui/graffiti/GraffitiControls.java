@@ -3,17 +3,11 @@ package mchorse.bbs_fsp.ui.graffiti;
 import mchorse.bbs_fsp.graffiti.GraffitiCycle;
 import mchorse.bbs_fsp.graffiti.GraffitiEffects;
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
-import mchorse.bbs_fsp.render.CanvasPlayback;
 import mchorse.bbs_fsp.render.GraffitiLights;
-import mchorse.bbs_mod.film.replays.Replay;
-import mchorse.bbs_mod.forms.forms.Form;
+import mchorse.bbs_fsp.ui.ReplayPicker;
 import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.settings.values.numeric.ValueInt;
-import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIButton;
-import mchorse.bbs_mod.ui.framework.elements.overlay.UILabelListOverlayPanel;
-import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
-import mchorse.bbs_mod.ui.utils.Label;
 import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.settings.values.numeric.ValueFloat;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
@@ -24,8 +18,6 @@ import mchorse.bbs_mod.ui.utils.UI;
 import mchorse.bbs_mod.ui.utils.UIConstants;
 import mchorse.bbs_mod.utils.colors.Colors;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -122,7 +114,8 @@ final class GraffitiControls
     static UIElement[] binding(Supplier<GraffitiSession> session)
     {
         UICirculate mode = new UICirculate((b) -> session.get().setSetting((form) -> form.depthMode, b.getValue()));
-        UIButton target = new UIButton(GraffitiKeys.BINDING_PICK, (b) -> pickReplay(b, session));
+        UIButton target = ReplayPicker.button(GraffitiKeys.BINDING_PICK, () -> session.get().getSetting((form) -> form.depthTarget, ""),
+            (id) -> session.get().setSetting((form) -> form.depthTarget, id));
         UITrackpad steps = integer(session, (form) -> form.depthSteps);
 
         mode.addLabel(GraffitiKeys.BINDING_NONE);
@@ -130,8 +123,6 @@ final class GraffitiControls
         mode.addLabel(GraffitiKeys.BINDING_BEHIND);
         mode.valueBinding(() -> mode.setValue(session.get().getSetting((form) -> form.depthMode, GraffitiForm.DEPTH_NONE)));
         mode.tooltip(GraffitiKeys.BINDING_TOOLTIP);
-        target.label = IKey.constant(replayName(session.get().getSetting((form) -> form.depthTarget, "")));
-        target.tooltip(GraffitiKeys.BINDING_PICK);
         steps.tooltip(GraffitiKeys.BINDING_STEPS_TOOLTIP);
 
         return new UIElement[] {
@@ -140,66 +131,6 @@ final class GraffitiControls
             target,
             UI.labelRow(GraffitiKeys.BINDING_STEPS, steps)
         };
-    }
-
-    private static void pickReplay(UIButton button, Supplier<GraffitiSession> session)
-    {
-        UIFilmPanel panel = CanvasPlayback.getFilmPanel();
-        List<Label<String>> labels = new ArrayList<>();
-
-        labels.add(new Label<>(GraffitiKeys.BINDING_NO_MODEL, ""));
-
-        if (panel != null && panel.getData() != null)
-        {
-            for (Replay replay : panel.getData().replays.getList())
-            {
-                labels.add(new Label<>(IKey.constant(replayName(replay)), replay.getId()));
-            }
-        }
-
-        UIOverlay.addOverlay(button.getContext(), new UILabelListOverlayPanel(GraffitiKeys.BINDING_PICK, labels, (id) ->
-        {
-            session.get().setSetting((form) -> form.depthTarget, id);
-            button.label = IKey.constant(replayName(id));
-        }), 240, 0.6F);
-    }
-
-    /** What a replay of the open film is called, by its id. */
-    static String replayName(String id)
-    {
-        UIFilmPanel panel = CanvasPlayback.getFilmPanel();
-
-        if (id == null || id.isEmpty())
-        {
-            return GraffitiKeys.BINDING_NO_MODEL.get();
-        }
-
-        if (panel != null && panel.getData() != null)
-        {
-            for (Replay replay : panel.getData().replays.getList())
-            {
-                if (id.equals(replay.getId()))
-                {
-                    return replayName(replay);
-                }
-            }
-        }
-
-        return "#" + id;
-    }
-
-    private static String replayName(Replay replay)
-    {
-        String label = replay.label.get();
-
-        if (label != null && !label.isEmpty())
-        {
-            return label;
-        }
-
-        Form form = replay.form.get();
-
-        return form == null ? "#" + replay.getId() : form.getDisplayName() + " #" + replay.getId();
     }
 
     static UICirculate lightType(IntConsumer set, IntSupplier get)

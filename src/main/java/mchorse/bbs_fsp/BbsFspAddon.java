@@ -3,6 +3,7 @@ package mchorse.bbs_fsp;
 import mchorse.bbs_fsp.canvas.CanvasClip;
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
 import mchorse.bbs_fsp.graffiti.GraffitiKeyframeFactory;
+import mchorse.bbs_fsp.reference.ReferenceForm;
 import mchorse.bbs_mod.api.BBSAddonMod;
 import mchorse.bbs_mod.api.Subscribe;
 import mchorse.bbs_mod.api.events.RegisterCameraClipsEvent;
@@ -37,5 +38,6 @@ public final class BbsFspAddon implements BBSAddonMod
     public void registerForms(RegisterFormsEvent event)
     {
         event.forms.register(BbsFspMod.GRAFFITI_LINK, GraffitiForm.class, null);
+        event.forms.register(BbsFspMod.REFERENCE_LINK, ReferenceForm.class, null);
     }
 }

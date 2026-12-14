@@ -84,7 +84,6 @@ public final class GraffitiKeys
     public static final IKey BINDING_FRONT = L10n.lang("bbs_fsp.graffiti.binding.front");
     public static final IKey BINDING_BEHIND = L10n.lang("bbs_fsp.graffiti.binding.behind");
     public static final IKey BINDING_PICK = L10n.lang("bbs_fsp.graffiti.binding.pick");
-    public static final IKey BINDING_NO_MODEL = L10n.lang("bbs_fsp.graffiti.binding.no_model");
     public static final IKey BINDING_STEPS = L10n.lang("bbs_fsp.graffiti.binding.steps");
     public static final IKey BINDING_STEPS_TOOLTIP = L10n.lang("bbs_fsp.graffiti.binding.steps.tooltip");
 

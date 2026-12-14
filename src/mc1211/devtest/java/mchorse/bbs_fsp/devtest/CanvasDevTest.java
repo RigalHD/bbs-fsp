@@ -10,7 +10,15 @@ import mchorse.bbs_fsp.canvas.brush.CanvasBrushPattern;
 import mchorse.bbs_fsp.canvas.brush.CanvasBrushSet;
 import mchorse.bbs_fsp.canvas.brush.CanvasBrushShape;
 import mchorse.bbs_fsp.devtest.mixin.MouseInvoker;
+import mchorse.bbs_fsp.curve.FspCurves;
+import mchorse.bbs_fsp.graffiti.GraffitiEffects;
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
+import mchorse.bbs_fsp.mixin.client.UIReplayListAccessor;
+import mchorse.bbs_fsp.reference.ReferenceForm;
+import mchorse.bbs_fsp.reference.ReferenceMedia;
+import mchorse.bbs_fsp.reference.ReferenceVisibility;
+import mchorse.bbs_fsp.reference.References;
+import mchorse.bbs_fsp.render.ReferenceFormRenderer;
 import mchorse.bbs_fsp.graffiti.GraffitiPicture;
 import mchorse.bbs_fsp.render.GraffitiFormRenderer;
 import mchorse.bbs_fsp.render.GraffitiScene;
@@ -28,7 +36,12 @@ import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
 import mchorse.bbs_mod.camera.clips.overwrite.IdleClip;
 import mchorse.bbs_mod.camera.data.Position;
+import mchorse.bbs_mod.camera.clips.misc.CurveClip;
 import mchorse.bbs_mod.film.replays.Replay;
+import mchorse.bbs_mod.forms.entities.IEntity;
+import mchorse.bbs_mod.forms.renderers.FormRenderType;
+import mchorse.bbs_mod.forms.renderers.FormRenderingContext;
+import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.forms.FormUtilsClient;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.Films;
@@ -86,6 +99,7 @@ public final class CanvasDevTest implements ClientModInitializer
     private int waited;
     private CanvasClip clip;
     private Replay replay;
+    private Replay reference;
     private Vector3d flightStart;
     private Object received;
     private double[] cursor = {0, 0};
@@ -312,6 +326,7 @@ public final class CanvasDevTest implements ClientModInitializer
             "the canvas clip is registered in the BBS camera clip factory"));
         this.bbmodels();
         this.graffiti();
+        this.references();
         this.run("open the film editor", 60, (client) -> this.clip = openEditor("bbs_fsp_devtest", WIDTH, HEIGHT));
         this.run("editor is shown", 2, (client) ->
         {
@@ -568,6 +583,19 @@ public final class CanvasDevTest implements ClientModInitializer
             require(glow != null && count(glow, GREEN) > 10, "glowing paint went into a glowing layer");
         });
         this.screenshot("bbs_fsp_graffiti_02_glow");
+        this.run("paint effects", 0, (client) -> UIGraffitiEditor.setPaintEffects(GraffitiEffects.DEFAULT.withBlur(3F)));
+        this.graffitiDrag(new float[][] {{0.3F, 0.3F}, {0.45F, 0.3F}, {0.6F, 0.3F}, {0.75F, 0.3F}});
+        this.run("stroke with paint effects", 2, (client) ->
+        {
+            GraffitiPicture picture = UIGraffitiEditor.getCurrent().getSession().getPicture();
+            long blurred = picture.layers.stream().filter((layer) -> layer.effects != null && layer.effects.blur() == 3F && count(layer, GREEN) > 5).count();
+            long before = picture.layers.stream().filter((layer) -> layer.glow && layer.effects == null && count(layer, GREEN) > 10).count();
+
+            require(blurred == 1, "a stroke after the paint effects changed went to a layer of its own with them");
+            require(before == 1, "the glowing paint painted before keeps following the graffiti's effects");
+            UIGraffitiEditor.setPaintEffects(null);
+        });
+        this.screenshot("bbs_fsp_graffiti_02b_paint_effects");
         this.run("flat view", 5, (client) -> pressKey(client, GLFW.GLFW_KEY_V));
         this.run("flat view shown", 0, (client) -> require(UIGraffitiEditor.getCurrent().isFlat(), "V switches to the flat view"));
         this.screenshot("bbs_fsp_graffiti_03_flat");
@@ -680,6 +708,90 @@ public final class CanvasDevTest implements ClientModInitializer
         });
         this.screenshot("bbs_fsp_graffiti_07_closed");
         this.run("graffiti glow pass", 0, (client) -> CanvasViewportController.setColor(RED));
+    }
+
+    /**
+     * References: registered, added to the film from a file of the reference folder, seen while
+     * the replays are edited and hidden in the camera editor. The curve clip's sky and weather
+     * and the reference menu are mixins: their targets are loaded here so a broken injection fails
+     * the check instead of a later screen.
+     */
+    private void references()
+    {
+        this.run("reference registration", 0, (client) ->
+        {
+            require(BBSMod.getForms().create(BbsFspMod.REFERENCE_LINK) instanceof ReferenceForm, "the reference form is registered");
+            require(FormUtilsClient.getRenderer(new ReferenceForm()) instanceof ReferenceFormRenderer, "the reference has its renderer");
+            require(ReferenceMedia.folder().isDirectory(), "the reference folder is made in the assets");
+            require(CurveClip.isColorChannelId(FspCurves.SKY_COLOR) && !CurveClip.isColorChannelId(FspCurves.STORM),
+                "the sky colours are colour channels of the curve clip");
+            require(net.minecraft.client.render.WorldRenderer.class.getName() != null && net.minecraft.client.render.BackgroundRenderer.class.getName() != null
+                && net.minecraft.client.world.ClientWorld.class.getName() != null && net.minecraft.world.World.class.getName() != null
+                && mchorse.bbs_mod.ui.film.replays.UIReplaysEditor.class.getName() != null, "the sky, weather and menu mixins apply");
+            require(BBSModClient.getDashboard().getPanel(UIFilmPanel.class).replayEditor.replaysList.replays instanceof UIReplayListAccessor,
+                "the replay list takes new references");
+
+            try
+            {
+                java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(32, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+
+                for (int x = 0; x < 32; x++)
+                {
+                    for (int y = 0; y < 16; y++)
+                    {
+                        image.setRGB(x, y, x < 16 ? 0xFFFF00FF : 0xFF00FFFF);
+                    }
+                }
+
+                javax.imageio.ImageIO.write(image, "png", new java.io.File(ReferenceMedia.folder(), "bbs_fsp_devtest.png"));
+            }
+            catch (java.io.IOException e)
+            {
+                throw new IllegalStateException("could not write the test reference", e);
+            }
+
+            require(ReferenceMedia.list().stream().anyMatch((link) -> link.path.endsWith("bbs_fsp_devtest.png")), "the reference folder lists its pictures");
+        });
+        this.run("add a reference", 10, (client) ->
+        {
+            Vector3d position = new Vector3d(client.player.getX() + 1.5D, client.player.getY() + 2D, client.player.getZ() - 3D);
+
+            this.reference = References.create(position, 0F, Link.assets("reference/bbs_fsp_devtest.png"));
+            require(this.reference != null && this.reference.form.get() instanceof ReferenceForm, "a reference was added to the film");
+        });
+        this.run("reference shown", 0, (client) ->
+        {
+            UIFilmPanel panel = BBSModClient.getDashboard().getPanel(UIFilmPanel.class);
+
+            require(panel.replayEditor.getReplay() == this.reference, "the new reference is selected");
+            require(ReferenceVisibility.isVisible(this.referenceContext(panel)), "a reference shows while the replays are edited");
+        });
+        this.screenshot("bbs_fsp_reference_01_scene");
+        this.run("camera editor", 5, (client) ->
+        {
+            UIFilmPanel panel = BBSModClient.getDashboard().getPanel(UIFilmPanel.class);
+
+            panel.showPanel(panel.cameraEditor);
+        });
+        this.run("reference hidden", 0, (client) -> require(
+            !ReferenceVisibility.isVisible(this.referenceContext(BBSModClient.getDashboard().getPanel(UIFilmPanel.class))),
+            "a reference is hidden in the camera editor"));
+        this.screenshot("bbs_fsp_reference_02_camera_editor");
+        this.run("back to the replays", 5, (client) ->
+        {
+            UIFilmPanel panel = BBSModClient.getDashboard().getPanel(UIFilmPanel.class);
+
+            panel.showPanel(panel.replayEditor);
+        });
+    }
+
+    private FormRenderingContext referenceContext(UIFilmPanel panel)
+    {
+        IEntity entity = panel.getController().getEntities().get(this.reference.getId());
+
+        require(entity != null, "the reference has its entity in the editor");
+
+        return new FormRenderingContext().set(FormRenderType.ENTITY, entity, new net.minecraft.client.util.math.MatrixStack(), 0xF000F0, 0, 0F);
     }
 
     private static void pressKey(MinecraftClient client, int key)

@@ -10,6 +10,7 @@ import java.util.Locale;
 public final class BbsFspKeys
 {
     public static final IKey CANVAS = L10n.lang("bbs_fsp.canvas.title");
+    public static final IKey NO_MODEL = L10n.lang("bbs_fsp.binding.no_model");
     public static final IKey WIDTH = L10n.lang("bbs_fsp.canvas.width");
     public static final IKey HEIGHT = L10n.lang("bbs_fsp.canvas.height");
     public static final IKey OFFSET_X = L10n.lang("bbs_fsp.canvas.offset_x");

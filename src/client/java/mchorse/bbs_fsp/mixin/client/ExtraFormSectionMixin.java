@@ -1,6 +1,7 @@
 package mchorse.bbs_fsp.mixin.client;
 
 import mchorse.bbs_fsp.graffiti.GraffitiForm;
+import mchorse.bbs_fsp.reference.ReferenceForm;
 import mchorse.bbs_mod.forms.categories.FormCategory;
 import mchorse.bbs_mod.forms.sections.ExtraFormSection;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,5 +21,6 @@ public abstract class ExtraFormSectionMixin
     private void bbsFsp$addGraffiti(CallbackInfo callbackInfo)
     {
         this.extra.addForm(new GraffitiForm());
+        this.extra.addForm(new ReferenceForm());
     }
 }

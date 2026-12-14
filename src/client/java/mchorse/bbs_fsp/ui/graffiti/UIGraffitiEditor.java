@@ -759,6 +759,12 @@ public final class UIGraffitiEditor extends UIElement
         this.finishStroke();
     }
 
+    /** Sets the effects new strokes are painted with; null paints as before 0.4.0, every layer following the graffiti. */
+    public static void setPaintEffects(GraffitiEffects effects)
+    {
+        paintEffects = effects;
+    }
+
     public static GraffitiEffects paintEffects()
     {
         return paintEffects == null ? GraffitiEffects.DEFAULT : paintEffects;
